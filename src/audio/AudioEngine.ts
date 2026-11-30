@@ -8,8 +8,12 @@ export interface StemMixerSettings {
   solo: boolean;
 }
 
+export interface UrlStemConfig extends StemMixerSettings {
+  url: string;
+}
+
 export interface EngineSnapshot {
-  mode: 'single' | 'daw' | 'reconstruction';
+  mode: 'single' | 'daw' | 'reconstruction' | 'url' | 'url_stems';
   isPlaying: boolean;
   isLoading: boolean;
   error: string | null;
@@ -23,6 +27,11 @@ export interface EngineSnapshot {
   masterVolume: number;
   sourceType: ProvenanceStatus;
   waveformPeaks: number[];
+  customUrl: string | null;
+  customLabel: string | null;
+  customColor: string | null;
+  customTrackId: string | null;
+  customStems: Record<string, UrlStemConfig>;
   dawTracks: Record<StemName, StemMixerSettings>;
   reconConfig: {
     vocalSongId: SongId;
@@ -87,6 +96,11 @@ class StudioAudioEngine {
     masterVolume: 0.85,
     sourceType: 'synthesized_reference',
     waveformPeaks: [],
+    customUrl: null,
+    customLabel: null,
+    customColor: null,
+    customTrackId: null,
+    customStems: {},
     dawTracks: {
       vocals: { gain: 0.92, muted: false, solo: false },
       drums: { gain: 0.8, muted: false, solo: false },
@@ -202,6 +216,21 @@ class StudioAudioEngine {
     }
   }
 
+  private async fetchAndDecodeUrl(url: string): Promise<AudioBuffer> {
+    const cacheKey = `url:${url}`;
+    const cached = this.bufferCache.get(cacheKey);
+    if (cached) return cached.buffer;
+    this.ensureContext();
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`Failed to fetch audio (${res.status})`);
+    }
+    const arr = await res.arrayBuffer();
+    const decoded = await this.ctx!.decodeAudioData(arr);
+    this.bufferCache.set(cacheKey, { buffer: decoded, sourceType: 'verified_local' });
+    return decoded;
+  }
+
   private updateMultiTrackGains() {
     if (!this.ctx) return;
     if (this.state.mode === 'daw') {
@@ -209,6 +238,15 @@ class StudioAudioEngine {
       const anySolo = Object.values(tracks).some((t) => t.solo);
       for (const item of this.activeSources) {
         const cfg = tracks[item.key as StemName];
+        if (!cfg) continue;
+        const active = anySolo ? cfg.solo && !cfg.muted : !cfg.muted;
+        item.gainNode.gain.setTargetAtTime(active ? cfg.gain : 0, this.ctx.currentTime, 0.015);
+      }
+    } else if (this.state.mode === 'url_stems') {
+      const stems = this.state.customStems;
+      const anySolo = Object.values(stems).some((t) => t.solo);
+      for (const item of this.activeSources) {
+        const cfg = stems[item.key];
         if (!cfg) continue;
         const active = anySolo ? cfg.solo && !cfg.muted : !cfg.muted;
         item.gainNode.gain.setTargetAtTime(active ? cfg.gain : 0, this.ctx.currentTime, 0.015);
@@ -269,7 +307,24 @@ class StudioAudioEngine {
     try {
       const entries: { key: string; buffer: AudioBuffer; gain: number; sourceType: ProvenanceStatus }[] = [];
 
-      if (this.state.mode === 'single') {
+      if (this.state.mode === 'url' && this.state.customUrl) {
+        const buf = await this.fetchAndDecodeUrl(this.state.customUrl);
+        entries.push({ key: 'url', buffer: buf, gain: 1.0, sourceType: 'verified_local' });
+      } else if (this.state.mode === 'url_stems') {
+        const stemEntries = Object.entries(this.state.customStems);
+        if (stemEntries.length === 0) throw new Error('No separated stems loaded');
+        const buffers = await Promise.all(stemEntries.map(([, cfg]) => this.fetchAndDecodeUrl(cfg.url)));
+        const anySolo = stemEntries.some(([, cfg]) => cfg.solo);
+        stemEntries.forEach(([name, cfg], idx) => {
+          const active = anySolo ? cfg.solo && !cfg.muted : !cfg.muted;
+          entries.push({
+            key: name,
+            buffer: buffers[idx],
+            gain: active ? cfg.gain : 0,
+            sourceType: 'verified_local',
+          });
+        });
+      } else if (this.state.mode === 'single') {
         const stem: StemName | 'full' | 'instrumental' =
           this.state.activeLayer === 'melody' ? 'melody_ref' : this.state.activeLayer;
         const songId = this.state.activeLayer === 'melody' ? 'shared' : this.state.activeSongId;
@@ -487,6 +542,71 @@ class StudioAudioEngine {
       this.updateMultiTrackGains();
       this.emit();
     }
+  }
+
+  public async playUrl(
+    url: string,
+    options?: {
+      label?: string;
+      color?: string;
+      trackId?: string;
+      startSec?: number;
+      loopRange?: [number, number] | null;
+    }
+  ) {
+    this.state = {
+      ...this.state,
+      mode: 'url',
+      customUrl: url,
+      customLabel: options?.label ?? 'Uploaded Track',
+      customColor: options?.color ?? '#5D93C4',
+      customTrackId: options?.trackId ?? null,
+      loopRange: options?.loopRange ?? null,
+      loopEnabled: options?.loopRange ? true : this.state.loopEnabled,
+    };
+    await this.startPlaybackAt(options?.startSec ?? 0);
+  }
+
+  public async playUrlStems(
+    trackId: string,
+    label: string,
+    color: string,
+    stemUrls: Record<string, string>,
+    startSec = 0
+  ) {
+    const customStems: Record<string, UrlStemConfig> = {};
+    for (const [k, u] of Object.entries(stemUrls)) {
+      const prev = this.state.customStems[k];
+      customStems[k] = {
+        url: u,
+        gain: prev?.gain ?? 0.9,
+        muted: prev?.muted ?? false,
+        solo: prev?.solo ?? false,
+      };
+    }
+    this.state = {
+      ...this.state,
+      mode: 'url_stems',
+      customTrackId: trackId,
+      customLabel: label,
+      customColor: color,
+      customStems,
+    };
+    await this.startPlaybackAt(startSec);
+  }
+
+  public updateUrlStem(stemName: string, patch: Partial<StemMixerSettings>) {
+    const cur = this.state.customStems[stemName];
+    if (!cur) return;
+    this.state = {
+      ...this.state,
+      customStems: {
+        ...this.state.customStems,
+        [stemName]: { ...cur, ...patch },
+      },
+    };
+    this.updateMultiTrackGains();
+    this.emit();
   }
 }
 

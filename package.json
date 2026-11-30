@@ -5,6 +5,7 @@
   "description": "HKUST(GZ) UCUG 2603 Final Project — Does a Melody Have a Nationality? One Melody, Three Songs, Two Cultures",
   "type": "module",
   "scripts": {
+    "start": "node scripts/start.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",

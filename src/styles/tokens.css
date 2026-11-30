@@ -1,37 +1,34 @@
 :root {
-  /* Core Studio / Archival Surfaces */
-  --bg-primary: #101214;
-  --bg-secondary: #191C20;
-  --bg-tertiary: #20242A;
-  --bg-elevated: #242930;
+  /* Modern Studio Dark Surfaces (Apple Music / Logic Pro inspired) */
+  --bg-primary: #0E1013;
+  --bg-secondary: #15181D;
+  --bg-tertiary: #1D2128;
+  --bg-elevated: #232830;
 
-  /* Hairlines & Dividers */
-  --border-subtle: #30353B;
-  --border-active: #454C55;
+  /* Subtle Separators */
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-active: rgba(255, 255, 255, 0.18);
 
   /* Typography Ink */
-  --text-primary: #F0EFEB;
-  --text-secondary: #969DA5;
-  --text-muted: #676E77;
+  --text-primary: #F2F1EE;
+  --text-secondary: #9CA3AF;
+  --text-muted: #6B7280;
 
-  /* Archival Vinyl Gold */
-  --accent-gold: #C2A478;
-  --accent-gold-dim: rgba(194, 164, 120, 0.16);
+  /* Warm Studio Accent */
+  --accent-gold: #C8A977;
+  --accent-gold-dim: rgba(200, 169, 119, 0.14);
 
-  /* Fixed Song Identity Colors (Low-Saturation Studio Palette) */
-  --song-jp: #6189A8;      /* 夕焼けの歌 — Steel Blue */
-  --song-jp-dim: rgba(97, 137, 168, 0.16);
-  --song-pc: #56927A;      /* 千千闕歌 — Jade Green */
-  --song-pc-dim: rgba(86, 146, 122, 0.16);
-  --song-am: #C8844B;      /* 夕陽之歌 — Amber Orange */
-  --song-am-dim: rgba(200, 132, 75, 0.16);
+  /* Universal Dual-Song & Case Study Identity Colors */
+  --track-a: #5D93C4;
+  --track-b: #D4894A;
+  --track-c: #5AA382;
 
-  /* Typography Families */
+  /* Legacy Case Study aliases */
+  --song-jp: #5D93C4;
+  --song-pc: #5AA382;
+  --song-am: #D4894A;
+
   --font-serif: 'Instrument Serif', 'Noto Serif SC', 'Noto Serif JP', Georgia, serif;
   --font-sans: 'Inter', 'Noto Sans SC', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-
-  /* Spacing & Radii (Restrained Studio Geometry) */
-  --radius-xs: 2px;
-  --radius-sm: 3px;
 }

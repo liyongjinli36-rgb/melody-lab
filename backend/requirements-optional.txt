@@ -1,0 +1,6 @@
+# Optional heavy AI/audio models (install on demand for source separation, local ASR, and Rubber Band time-stretching)
+demucs>=4.0.1
+torch>=2.2.0
+torchaudio>=2.2.0
+openai-whisper>=20231117
+pyrubberband>=0.4.0
