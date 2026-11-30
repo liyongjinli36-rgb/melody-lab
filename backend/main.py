@@ -148,6 +148,69 @@ async def upload_track(
         raise HTTPException(status_code=400, detail=f"Invalid audio file: {exc}")
 
 
+@app.get("/api/tracks")
+def list_workspace_tracks() -> Dict[str, Any]:
+    """
+    Restores the latest uploaded track per slot (A, B, C) along with any cached
+    MIR analysis, saved lyrics, and pairwise comparisons so page refreshes or
+    navigation never lose uploaded user work.
+    """
+    slot_latest: Dict[str, tuple[float, Dict[str, Any]]] = {}
+    if TRACKS_DIR.exists():
+        for t_dir in TRACKS_DIR.iterdir():
+            meta_file = t_dir / "meta.json"
+            if not meta_file.is_file():
+                continue
+            try:
+                rec = json.loads(meta_file.read_text(encoding="utf-8"))
+                slot = rec.get("slot", "A")
+                mtime = meta_file.stat().st_mtime
+                if slot not in slot_latest or mtime > slot_latest[slot][0]:
+                    slot_latest[slot] = (mtime, rec)
+            except Exception:
+                continue
+
+    tracks: Dict[str, Any] = {}
+    analyses: Dict[str, Any] = {}
+    lyrics: Dict[str, Any] = {}
+
+    for slot in ("A", "B", "C"):
+        if slot not in slot_latest:
+            continue
+        rec = slot_latest[slot][1]
+        tid = rec["trackId"]
+        tracks[slot] = rec
+        cached = job_manager.load_cached_track_analysis(rec["fileHash"])
+        if cached:
+            analyses[tid] = cached
+        lyr = job_manager.load_track_lyrics(tid)
+        if lyr:
+            lyrics[tid] = lyr
+
+    comparisons: Dict[str, Any] = {}
+    ordered_ids = [tracks[s]["trackId"] for s in ("A", "B", "C") if s in tracks and tracks[s]["trackId"] in analyses]
+    pairs = []
+    if len(ordered_ids) >= 2:
+        pairs.append((ordered_ids[0], ordered_ids[1]))
+    if len(ordered_ids) >= 3:
+        pairs.extend([(ordered_ids[0], ordered_ids[2]), (ordered_ids[1], ordered_ids[2])])
+    for a_id, b_id in pairs:
+        if "melody" in analyses[a_id] and "melody" in analyses[b_id]:
+            comparisons[f"{a_id}__{b_id}"] = compute_pairwise_similarity(
+                analyses[a_id],
+                analyses[b_id],
+                lyrics_a=(lyrics.get(a_id) or {}).get("text", ""),
+                lyrics_b=(lyrics.get(b_id) or {}).get("text", ""),
+            )
+
+    return {
+        "tracks": tracks,
+        "analyses": analyses,
+        "lyrics": lyrics,
+        "comparisons": comparisons,
+    }
+
+
 @app.get("/api/tracks/{track_id}")
 def get_track(track_id: str) -> Dict[str, Any]:
     try:
@@ -258,7 +321,7 @@ def run_stems_for_track(track_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Track not found")
 
     t_dir = TRACKS_DIR / track_id
-    res = separate_stems(t_dir / "working.wav", t_dir / "stems")
+    res = separate_stems(t_dir / "working.wav", t_dir / "stems", file_hash=rec.get("fileHash"))
     rec["availableStems"] = res["stems"]
     rec["stemsStatus"] = res["status"]
     rec["stemsMessage"] = res["message"]

@@ -19,9 +19,9 @@ export const CaseStudyView: React.FC<Props> = ({ onBackToLab }) => {
   const [openDossiers, setOpenDossiers] = useState<Record<CaseSection, boolean>>({
     listening: true,
     forensics: true,
-    reconstruction: false,
+    reconstruction: true,
     genealogy: true,
-    research: false,
+    research: true,
   });
 
   const toggle = (k: CaseSection) =>

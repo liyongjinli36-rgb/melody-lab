@@ -68,7 +68,7 @@ const StudioShell: React.FC = () => {
       />
 
       <main className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-7">
-        {activeView === 'lab' ? (
+        <div className={activeView === 'lab' ? 'block' : 'hidden'}>
           <MusicLabView
             backendOnline={Boolean(health)}
             deepseekConfigured={Boolean(health?.deepseekConfigured)}
@@ -76,9 +76,10 @@ const StudioShell: React.FC = () => {
             onOpenCaseStudy={() => setActiveView('case_study')}
             clearSignal={clearSignal}
           />
-        ) : (
+        </div>
+        <div className={activeView === 'case_study' ? 'block' : 'hidden'}>
           <CaseStudyView onBackToLab={() => setActiveView('lab')} />
-        )}
+        </div>
       </main>
 
       <SettingsDrawer

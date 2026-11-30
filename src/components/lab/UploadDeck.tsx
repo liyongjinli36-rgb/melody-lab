@@ -11,7 +11,7 @@ interface Props {
   onUpdateMeta: (trackId: string, slot: TrackSlot, patch: { title?: string; artist?: string; language?: string }) => Promise<void>;
   onRemoveTrack: (slot: TrackSlot) => void;
   onClearAll: () => void;
-  onAnalyze: (forceRecompute?: boolean) => void;
+  onAnalyze: (forceRecompute?: boolean, runStems?: boolean) => void;
   onOpenCaseStudy: () => void;
   uploadingSlot: TrackSlot | null;
   analyzing: boolean;
@@ -175,6 +175,7 @@ export const UploadDeck: React.FC<Props> = ({
   backendOnline,
 }) => {
   const { lang } = useI18n();
+  const [includeStems, setIncludeStems] = useState(true);
   const hasTwo = Boolean(tracks.A && tracks.B);
 
   return (
@@ -186,8 +187,8 @@ export const UploadDeck: React.FC<Props> = ({
           </h1>
           <p className="text-xs sm:text-sm text-[#9CA3AF] mt-1">
             {lang === 'zh'
-              ? '上传任意两首音频，实时提取真实 BPM、调性、F0 旋律轮廓、和弦序列与多维量化相似度。'
-              : 'Upload any two recordings to extract real BPM, key, pYIN melody contours, chord progressions, stems, and pairwise similarity.'}
+              ? '上传任意两首真实歌曲，自动完成波形提取、BPM/调性、pYIN 旋律、和弦时间轴、多维相似度与 Demucs 人声分离。'
+              : 'Upload any two recordings to extract real BPM, key, pYIN melody, chord progressions, pairwise similarity, and Demucs stems.'}
           </p>
         </div>
 
@@ -198,7 +199,7 @@ export const UploadDeck: React.FC<Props> = ({
             className="px-3 py-1.5 rounded-md bg-[#15181D] border border-white/10 hover:border-[#C8A977]/60 text-xs text-[#F2F1EE] flex items-center gap-1.5 transition-colors"
           >
             <BookOpen className="w-3.5 h-3.5 text-[#C8A977]" />
-            <span>{lang === 'zh' ? '加载内置 1989 课程案例' : 'Open Built-in 1989 Case Study'}</span>
+            <span>{lang === 'zh' ? '查看 1989 课程案例' : 'Open Built-in 1989 Case Study'}</span>
           </button>
 
           {!showTrackC && (
@@ -224,7 +225,7 @@ export const UploadDeck: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Upload Grid (Default 2 slots; 3rd optional) */}
+      {/* Upload Grid */}
       <div className={`grid grid-cols-1 gap-4 ${showTrackC ? 'lg:grid-cols-3' : 'md:grid-cols-2'}`}>
         <TrackDropSlot
           slot="A"
@@ -254,42 +255,54 @@ export const UploadDeck: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Prominent Analyze Action Bar */}
+      {/* Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div className="text-xs text-[#6B7280] flex items-center gap-2">
           <Music2 className="w-3.5 h-3.5 text-[#9CA3AF]" />
           <span>
             {!backendOnline
               ? lang === 'zh'
-                ? '提示：FastAPI 后端未启动，请先在终端启动后端后再上传真实音频，或打开“课程案例”。'
-                : 'Start the Python FastAPI backend to upload & analyze audio, or explore the built-in Case Study.'
+                ? 'FastAPI 后端未连接，请先运行 npm start 启动前后端。'
+                : 'Backend offline. Run npm start to connect the MIR engine.'
               : hasTwo
                 ? lang === 'zh'
-                  ? '两首音频已就绪，点击右侧按钮开始真实音乐特征与相似度计算。'
-                  : 'Tracks ready. Click Analyze Music to run real MIR feature extraction & comparison.'
+                  ? '两首真实录音已就绪；勾选右侧可同时分离人声与伴奏。'
+                  : 'Tracks ready. Optionally include Demucs stem separation before analyzing.'
                 : lang === 'zh'
                   ? '请至少上传 Track A 与 Track B 两首歌曲。'
                   : 'Upload both Track A and Track B to begin dual-song comparison.'}
           </span>
         </div>
 
-        <button
-          type="button"
-          disabled={!hasTwo || analyzing || !backendOnline}
-          onClick={() => onAnalyze(false)}
-          className="px-6 py-2.5 rounded-lg bg-[#C8A977] hover:bg-[#d5b889] disabled:opacity-35 text-[#0E1013] text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors"
-        >
-          <Sparkles className="w-4 h-4" />
-          <span>
-            {analyzing
-              ? lang === 'zh'
-                ? '正在分析音频...'
-                : 'Analyzing Music...'
-              : lang === 'zh'
-                ? 'Analyze Music · 开始分析'
-                : 'Analyze Music'}
-          </span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-xs text-[#9CA3AF] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeStems}
+              onChange={(e) => setIncludeStems(e.target.checked)}
+              className="accent-[#C8A977]"
+            />
+            <span>{lang === 'zh' ? '同时运行 Demucs 人声/伴奏分离（默认开启）' : 'Include Demucs stem separation (Default ON)'}</span>
+          </label>
+
+          <button
+            type="button"
+            disabled={!hasTwo || analyzing || !backendOnline}
+            onClick={() => onAnalyze(false, includeStems)}
+            className="px-6 py-2.5 rounded-lg bg-[#C8A977] hover:bg-[#d5b889] disabled:opacity-35 text-[#0E1013] text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>
+              {analyzing
+                ? lang === 'zh'
+                  ? '正在分析音频...'
+                  : 'Analyzing Music...'
+                : lang === 'zh'
+                  ? 'Analyze Music · 开始分析'
+                  : 'Analyze Music'}
+            </span>
+          </button>
+        </div>
       </div>
     </section>
   );

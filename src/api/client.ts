@@ -31,6 +31,14 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   getHealth: () => jsonFetch<BackendHealth>('/api/health'),
 
+  listWorkspaceTracks: () =>
+    jsonFetch<{
+      tracks: Partial<Record<TrackSlot, UploadedTrack>>;
+      analyses: Record<string, import('@/types/lab').TrackAnalysisBundle>;
+      lyrics: Record<string, LyricsPayload>;
+      comparisons: Record<string, PairComparisonResult>;
+    }>('/api/tracks'),
+
   saveDeepSeekSettings: (payload: { apiKey: string; baseUrl?: string; model?: string }) =>
     jsonFetch<{ configured: boolean; model: string; baseUrl: string }>('/api/settings/deepseek', {
       method: 'POST',

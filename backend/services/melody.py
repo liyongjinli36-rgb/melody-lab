@@ -61,7 +61,7 @@ def extract_melody(audio_path: Path, tonic_semitone: int, used_vocal_stem: bool)
     Extracts F0 pitch contour using Librosa pYIN, segments into quantized MIDI notes,
     and computes relative intervals. Flags low-voiced recordings honestly.
     """
-    y, sr = librosa.load(str(audio_path), sr=22050, mono=True)
+    y, sr = librosa.load(str(audio_path), sr=16000, mono=True)
     duration = float(librosa.get_duration(y=y, sr=sr))
 
     hop_length = 512

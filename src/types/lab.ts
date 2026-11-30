@@ -133,6 +133,11 @@ export interface AnalysisJob {
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   progress: number;
   currentStage: string;
+  detail?: string;
+  elapsedSec?: number;
+  etaSec?: number | null;
+  speedX?: number | null;
+  device?: string;
   cacheHit: boolean;
   error: string | null;
   stages: JobStage[];

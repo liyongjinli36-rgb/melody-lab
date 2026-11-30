@@ -13,7 +13,7 @@ console.log('Starting Melody Lab MIR Backend (port 8000) & Frontend (port 5173).
 
 const backend = spawn(
   backendExe,
-  ['backend.main:app', '--port', '8000'],
+  ['backend.main:app', '--port', '8000', '--reload', '--reload-dir', 'backend'],
   { cwd: rootDir, stdio: 'inherit' }
 );
 

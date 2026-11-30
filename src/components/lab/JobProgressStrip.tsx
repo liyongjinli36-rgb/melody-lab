@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Loader2, XCircle, RotateCw, Ban } from 'lucide-react';
+import { CheckCircle2, Loader2, XCircle, RotateCw, Ban, Clock, Cpu } from 'lucide-react';
 import { AnalysisJob, TrackSlot, UploadedTrack } from '@/types/lab';
 import { useI18n } from '@/i18n/I18nContext';
 
@@ -10,6 +10,14 @@ interface Props {
   onRetry: (forceRecompute?: boolean) => void;
 }
 
+function formatDurationClock(sec: number | null | undefined): string {
+  if (sec === null || sec === undefined || !Number.isFinite(sec)) return '--:--';
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
 export const JobProgressStrip: React.FC<Props> = ({ job, tracks, onCancel, onRetry }) => {
   const { lang } = useI18n();
   if (!job) return null;
@@ -18,45 +26,48 @@ export const JobProgressStrip: React.FC<Props> = ({ job, tracks, onCancel, onRet
   const trackB = tracks.B;
   const featA = trackA ? job.results.tracks[trackA.trackId]?.features : undefined;
   const featB = trackB ? job.results.tracks[trackB.trackId]?.features : undefined;
+  const isRunning = job.status === 'running' || job.status === 'queued';
 
   return (
     <section className="studio-surface p-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          {job.status === 'running' || job.status === 'queued' ? (
-            <Loader2 className="w-4 h-4 text-[#C8A977] animate-spin" />
+        <div className="flex items-center gap-3 min-w-0">
+          {isRunning ? (
+            <Loader2 className="w-4 h-4 text-[#C8A977] animate-spin shrink-0" />
           ) : job.status === 'completed' ? (
-            <CheckCircle2 className="w-4 h-4 text-[#5AA382]" />
+            <CheckCircle2 className="w-4 h-4 text-[#5AA382] shrink-0" />
           ) : (
-            <XCircle className="w-4 h-4 text-[#D4894A]" />
+            <XCircle className="w-4 h-4 text-[#D4894A] shrink-0" />
           )}
-          <span className="text-xs font-medium text-[#F2F1EE]">
-            {job.status === 'completed'
-              ? lang === 'zh'
-                ? '音频分析完成'
-                : 'Analysis Complete'
-              : job.status === 'failed'
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-[#F2F1EE] truncate">
+              {job.status === 'completed'
                 ? lang === 'zh'
-                  ? '分析失败'
-                  : 'Analysis Failed'
-                : job.status === 'cancelled'
+                  ? '音频分析与分轨全部完成'
+                  : 'Analysis Complete'
+                : job.status === 'failed'
                   ? lang === 'zh'
-                    ? '任务已取消'
-                    : 'Job Cancelled'
-                  : lang === 'zh'
-                    ? `正在运行：${job.currentStage}`
-                    : `Running: ${job.currentStage}`}
-          </span>
+                    ? '分析失败'
+                    : 'Analysis Failed'
+                  : job.status === 'cancelled'
+                    ? lang === 'zh'
+                      ? '任务已取消'
+                      : 'Job Cancelled'
+                    : job.detail || (lang === 'zh' ? `正在运行：${job.currentStage}` : `Running: ${job.currentStage}`)}
+            </div>
+          </div>
           {job.cacheHit && (
-            <span className="px-2 py-0.5 rounded-full bg-[#5AA382]/15 text-[#8FC5AF] text-[10px]">
+            <span className="px-2 py-0.5 rounded-full bg-[#5AA382]/15 text-[#8FC5AF] text-[10px] shrink-0">
               {lang === 'zh' ? '命中哈希缓存' : 'Cached by SHA-256'}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="font-mono-tabular text-xs text-[#9CA3AF]">{job.progress}%</span>
-          {(job.status === 'running' || job.status === 'queued') && (
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="font-mono-tabular text-sm font-medium text-[#C8A977]">
+            {job.progress.toFixed(1)}%
+          </span>
+          {isRunning && (
             <button
               type="button"
               onClick={onCancel}
@@ -79,12 +90,54 @@ export const JobProgressStrip: React.FC<Props> = ({ job, tracks, onCancel, onRet
         </div>
       </div>
 
-      {/* Progress Bar */}
-      <div className="h-1.5 w-full bg-[#0E1013] rounded-full overflow-hidden">
+      {/* Smooth Progress Bar */}
+      <div className="h-2 w-full bg-[#0E1013] rounded-full overflow-hidden">
         <div
           className="h-full bg-[#C8A977] transition-all duration-300"
-          style={{ width: `${job.progress}%` }}
+          style={{ width: `${Math.min(100, Math.max(0, job.progress))}%` }}
         />
+      </div>
+
+      {/* Windows-style Live Telemetry Strip: ETA Countdown, Elapsed Time, Real-time Speed */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono-tabular bg-[#0E1013]/75 px-3.5 py-2 rounded-md border border-white/6">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="flex items-center gap-1.5 text-[#F2F1EE]">
+            <Clock className="w-3.5 h-3.5 text-[#C8A977]" />
+            {isRunning ? (
+              <span>
+                {lang === 'zh' ? '预计剩余时间：' : 'Time Remaining: '}
+                <strong className="text-[#C8A977]">{formatDurationClock(job.etaSec)}</strong>
+              </span>
+            ) : (
+              <span>
+                {lang === 'zh' ? '总耗时：' : 'Total Time: '}
+                <strong>{formatDurationClock(job.elapsedSec)}</strong>
+              </span>
+            )}
+          </span>
+
+          {isRunning && (
+            <span className="text-[#9CA3AF]">
+              {lang === 'zh' ? '已用：' : 'Elapsed: '}
+              {formatDurationClock(job.elapsedSec)}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 text-[#9CA3AF]">
+          {job.speedX !== null && job.speedX !== undefined && (
+            <span>
+              {lang === 'zh' ? '实时处理速度：' : 'Speed: '}
+              <span className="text-[#5AA382]">{job.speedX.toFixed(1)}x</span>
+            </span>
+          )}
+          {job.device && (
+            <span className="flex items-center gap-1 uppercase text-[11px] text-[#6B7280]">
+              <Cpu className="w-3 h-3" />
+              {job.device}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Progressive Stage Pills */}
@@ -113,7 +166,7 @@ export const JobProgressStrip: React.FC<Props> = ({ job, tracks, onCancel, onRet
         </div>
       )}
 
-      {/* Immediate Key Feature Cards (appear as soon as basic_features stage completes) */}
+      {/* Immediate Key Feature Cards */}
       {(featA || featB) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 hairline-t">
           {[
