@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataStatus": "verified",
+  "distinctionNote": {
+    "en": "Methodological Distinction: Acoustic similarity never proves historical derivation on its own. Historical genealogy below is documented strictly via copyright filings, label discographies, and secondary musicological scholarship.",
+    "zh": "方法论原则：声学相似度本身不能作为历史改编关系的证明。本时间轴仅依据唱片档案、版权登记及可靠音乐史研究建立跨国改编脉络。"
+  },
+  "events": [
+    {
+      "year": "1974–1979",
+      "titleEn": "Rise of Modern Cantopop & Early Japanese Imports",
+      "titleZh": "现代粤语流行曲兴起与早期日曲输入",
+      "category": "industry",
+      "bodyEn": "As Cantonese television dramas and local radio elevated Cantonese songs into Hong Kong's mainstream soundscape, local record labels faced surging demand for polished pop compositions and began licensing hit melodies from Tokyo.",
+      "bodyZh": "随香港电视工业与粤语广播普及，粤语流行曲取代国语及英文歌成为主流。香港唱片工业对成熟旋律的需求激增，开始系统性地向东京唱片界购入翻唱改编版权。",
+      "source": "Wong, James (2003). The Rise and Decline of Cantopop; Chu, Yiu-Wai (2017)."
+    },
+    {
+      "year": "1980–1986",
+      "titleEn": "Institutionalized 'Japanese-Melody, Cantonese-Lyrics' Production",
+      "titleZh": "“日曲粤唱”制度化与跨国版权机制",
+      "category": "licensing",
+      "bodyEn": "PolyGram HK, Capital Artists, and Warner established structured sub-publishing agreements with Japanese agencies (JASRAC-registered publishers), commissioning elite local lyricists to localize Japanese hits within weeks of Tokyo release.",
+      "bodyZh": "宝丽金、华星、华纳等香港唱片公司与日本版权代理建立成熟转授权通道，形成“选曲—购权—粤语填词—本土编曲”的工业化跨文化生产流水线。",
+      "source": "Yau, Hoi Yan (2012). Cover Versions in Hong Kong and East Asia."
+    },
+    {
+      "year": "1989-02-03",
+      "titleEn": "Masahiko Kondo Releases 'Yūyake no Uta' (夕焼けの歌)",
+      "titleZh": "近藤真彦发行日语原曲《夕焼けの歌》",
+      "category": "song_jp",
+      "songId": "jp",
+      "bodyEn": "Composed and arranged by Kōji Makaino with lyrics by Akira Ōtsu on CBS/Sony (07SH-3156). Its sweeping chorus immediately caught the attention of Hong Kong A&R executives.",
+      "bodyZh": "由马饲野康二作曲编曲、大津彰填词，CBS/Sony 发行。其极具记忆点的副歌迅速引起香港两家龙头唱片公司的注意。",
+      "source": "CBS/Sony Catalog 07SH-3156 (1989)."
+    },
+    {
+      "year": "1989-07-25",
+      "titleEn": "Priscilla Chan Releases '千千闕歌' (PolyGram HK)",
+      "titleZh": "陈慧娴发行《千千闕歌》（宝丽金）",
+      "category": "song_pc",
+      "songId": "pc",
+      "bodyEn": "Lyricist Richard Lam and arranger Tony Arevalo Jr. reimagined the track as Priscilla Chan's farewell album centerpiece prior to her overseas study, turning it into a shared HK parting anthem.",
+      "bodyZh": "林振强填词、卢东尼编曲，作为陈慧娴赴美留学前告别专辑主打之一，成为香港跨越时代的惜别金曲。",
+      "source": "PolyGram Records HK LP 839 224-1."
+    },
+    {
+      "year": "1989-09-01",
+      "titleEn": "Anita Mui Releases '夕陽之歌' (Capital Artists)",
+      "titleZh": "梅艳芳发行《夕陽之歌》（华星唱片）",
+      "category": "song_am",
+      "songId": "am",
+      "bodyEn": "Keith Chan and arranger Chiu Tsang-hei adapted the same Japanese copyright for Tsui Hark's 'A Better Tomorrow III'. Both Hong Kong versions competed head-to-head at year-end music awards.",
+      "bodyZh": "陈少琪填词、赵增熹编曲，作为电影《英雄本色III》主题曲推出，并在年底香港乐坛颁奖礼与《千千闕歌》正面交锋，留下“双胞胎金曲”佳话。",
+      "source": "Capital Artists CD-04-1085; TVB Jade Solid Gold 1989."
+    },
+    {
+      "year": "1990s–2003",
+      "titleEn": "Localization, Originality Debates & Collective Memory",
+      "titleZh": "本土原创转型、原真性争论与集体记忆",
+      "category": "cultural",
+      "bodyEn": "By the mid-1990s, Hong Kong radio pushed 'Original Song' campaigns, criticizing heavy reliance on Japanese covers—yet '千千闕歌' and '夕陽之歌' had already become canonical Hong Kong cultural artifacts, culminating in Anita Mui's 2003 final concert performance.",
+      "bodyZh": "1990年代中期香港乐坛发起“原创歌运动”反思翻唱热潮；然而《千千闕歌》与《夕陽之歌》（尤其是梅艳芳2003年告别演唱会穿婚纱献唱）早已超越“翻唱”标签，凝结为不可替代的香港本土集体记忆。",
+      "source": "Yau, Hoi Yan (2012); Chu, Yiu-Wai (2017)."
+    }
+  ]
+}

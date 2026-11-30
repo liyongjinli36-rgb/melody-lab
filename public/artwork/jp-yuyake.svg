@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <radialGradient id="vinylGradJP" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#191C20"/>
+      <stop offset="65%" stop-color="#101214"/>
+      <stop offset="100%" stop-color="#0B0D0F"/>
+    </radialGradient>
+    <linearGradient id="sleeveJP" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E242B"/>
+      <stop offset="100%" stop-color="#13171C"/>
+    </linearGradient>
+  </defs>
+  <!-- Archival Sleeve Backing -->
+  <rect width="400" height="400" fill="url(#sleeveJP)"/>
+  <rect x="14" y="14" width="372" height="372" fill="none" stroke="#6189A8" stroke-width="1" stroke-opacity="0.45"/>
+  <rect x="20" y="20" width="360" height="360" fill="none" stroke="#30353B" stroke-width="1"/>
+
+  <!-- Catalog Header -->
+  <text x="34" y="46" font-family="monospace" font-size="10" fill="#6189A8" letter-spacing="2">CBS/SONY · 07SH-3156 · 1989</text>
+  <text x="366" y="46" text-anchor="end" font-family="monospace" font-size="10" fill="#969DA5">45 RPM</text>
+  <line x1="34" y1="56" x2="366" y2="56" stroke="#30353B" stroke-width="1"/>
+
+  <!-- Minimalist 7-inch Vinyl Disc Motif -->
+  <circle cx="200" cy="196" r="108" fill="url(#vinylGradJP)" stroke="#30353B" stroke-width="1.2"/>
+  <circle cx="200" cy="196" r="92" fill="none" stroke="#6189A8" stroke-width="0.5" stroke-opacity="0.22"/>
+  <circle cx="200" cy="196" r="76" fill="none" stroke="#6189A8" stroke-width="0.5" stroke-opacity="0.18"/>
+  <circle cx="200" cy="196" r="60" fill="none" stroke="#6189A8" stroke-width="0.5" stroke-opacity="0.15"/>
+  <!-- Center Label -->
+  <circle cx="200" cy="196" r="38" fill="#6189A8" fill-opacity="0.18" stroke="#6189A8" stroke-width="1"/>
+  <text x="200" y="186" text-anchor="middle" font-family="monospace" font-size="8" fill="#F0EFEB" letter-spacing="1.5">SIDE A</text>
+  <text x="200" y="213" text-anchor="middle" font-family="monospace" font-size="7" fill="#969DA5">TOKYO · FEB 03</text>
+  <circle cx="200" cy="196" r="6" fill="#101214" stroke="#6189A8" stroke-width="1"/>
+
+  <!-- Editorial Typography -->
+  <line x1="34" y1="322" x2="366" y2="322" stroke="#30353B" stroke-width="1"/>
+  <text x="34" y="348" font-family="serif" font-size="22" fill="#F0EFEB" letter-spacing="1">夕焼けの歌</text>
+  <text x="34" y="368" font-family="monospace" font-size="10" fill="#969DA5" letter-spacing="1">MASAHIKO KONDO / 近藤真彦</text>
+  <rect x="348" y="338" width="18" height="18" fill="none" stroke="#6189A8" stroke-width="1"/>
+  <text x="357" y="350" text-anchor="middle" font-family="monospace" font-size="9" fill="#6189A8">JP</text>
+</svg>

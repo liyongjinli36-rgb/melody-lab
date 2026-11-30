@@ -1,0 +1,94 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataStatus": "demo",
+  "note": {
+    "en": "Arrangement & vocal descriptors below are illustrative reference values pending batch verification on local full recordings.",
+    "zh": "以下编曲与人声声学参数为示范参考值，待接入完整本地录音后将由 Python MIR 脚本更新为实测数据。"
+  },
+  "versions": [
+    {
+      "songId": "jp",
+      "bpm": 74,
+      "key": "G Major",
+      "vocalRange": "D3 – G4",
+      "vocalMidiRange": [50, 67],
+      "relativeLufs": "-13.8 LUFS (Demo)",
+      "instrumentation": {
+        "en": ["Punchy Acoustic Snare + Gate Reverb", "Synth & Live Brass Section", "Electric Rock Guitar Fills", "Electric Bass", "Acoustic Piano"],
+        "zh": ["硬朗原声军鼓与门限混响", "铜管与合成铜管齐奏", "电吉他摇滚切分加花", "电贝斯", "原声钢琴"]
+      },
+      "timbreProfile": {
+        "en": "Warm mid-forward 1980s Japanese kayōkyoku mix; dry-ish vocal presence backed by crisp horn punches.",
+        "zh": "典型1980年代末日本歌谣曲混音：中频厚实、人声干涩贴耳，铜管齐奏颗粒感强。"
+      },
+      "vibratoAndPhrasing": {
+        "en": "Measured chest-voice vibrato on phrase endings; assertive downbeat attack.",
+        "zh": "胸声质感明显，句尾带稳定颤音，起拍果断有力。"
+      },
+      "structure": [
+        { "label": "Intro", "bars": 8, "pct": 12 },
+        { "label": "Verse 1", "bars": 16, "pct": 22 },
+        { "label": "Chorus 1", "bars": 16, "pct": 22 },
+        { "label": "Interlude", "bars": 8, "pct": 11 },
+        { "label": "Verse 2", "bars": 8, "pct": 11 },
+        { "label": "Chorus 2 + Outro", "bars": 16, "pct": 22 }
+      ]
+    },
+    {
+      "songId": "pc",
+      "bpm": 76,
+      "key": "A♭ Major (+1 st vs JP)",
+      "vocalRange": "E♭4 – E♭5",
+      "vocalMidiRange": [63, 75],
+      "relativeLufs": "-12.9 LUFS (Demo)",
+      "instrumentation": {
+        "en": ["Glossy PolyGram Synth Strings", "Clean Arpeggiated Acoustic & Chorus Guitar", "Crisp Electronic/Acoustic Hybrid Percussion", "Melodic Bassline", "Bell-like FM Keys"],
+        "zh": ["宝丽金标志性清亮合成弦乐", "清澈分解和弦吉他", "轻盈规整鼓组", "流动旋律性贝斯", "FM 钟琴音色垫底"]
+      },
+      "timbreProfile": {
+        "en": "Luminous upper-mid sheen; spacious vocal plate reverb typical of late-1980s Hong Kong PolyGram ballad production.",
+        "zh": "高频透亮洁净，人声配备标志性长尾平板混响，呈现香港黄金时期抒情金曲的细腻质感。"
+      },
+      "vibratoAndPhrasing": {
+        "en": "Fine, delicate terminal vibrato; legato phrasing emphasizing lyrical symmetry.",
+        "zh": "连音丝滑，句尾颤音纤细克制，突出粤语词句的工整美感。"
+      },
+      "structure": [
+        { "label": "Intro", "bars": 8, "pct": 11 },
+        { "label": "Verse 1", "bars": 16, "pct": 21 },
+        { "label": "Chorus 1", "bars": 16, "pct": 21 },
+        { "label": "Interlude", "bars": 8, "pct": 11 },
+        { "label": "Verse 2 + Chorus 2", "bars": 20, "pct": 26 },
+        { "label": "Outro", "bars": 8, "pct": 10 }
+      ]
+    },
+    {
+      "songId": "am",
+      "bpm": 72,
+      "key": "F Major (-2 st vs JP)",
+      "vocalRange": "E3 – C5",
+      "vocalMidiRange": [52, 72],
+      "relativeLufs": "-13.4 LUFS (Demo)",
+      "instrumentation": {
+        "en": ["Cinematic Orchestral Strings", "Muted Low Brass & Timpani Swells", "Distorted Dramatic Guitar Lead", "Deep Fretless/Synth Bass", "Piano & Choir Pad"],
+        "zh": ["电影配乐式广角弦乐群", "低音铜管与定音鼓铺垫", "带失真的戏剧感吉他", "沉厚贝斯", "钢琴与微弱人声垫"]
+      },
+      "timbreProfile": {
+        "en": "Darker low-mid weight, wider dynamic swells tailored to cinema soundtrack narrative.",
+        "zh": "中低频厚重暗沉，动态起伏宽广，兼具银幕叙事张力。"
+      },
+      "vibratoAndPhrasing": {
+        "en": "Wide, expressive contralto vibrato; micro-delayed rubato phrasing conveying world-weary gravity.",
+        "zh": "宽广深沉的女中音颤音，多处采用微滞后的弹性节拍（Rubato），凸显沧桑宿命感。"
+      },
+      "structure": [
+        { "label": "Cinematic Intro", "bars": 10, "pct": 14 },
+        { "label": "Verse 1", "bars": 16, "pct": 20 },
+        { "label": "Chorus 1", "bars": 16, "pct": 20 },
+        { "label": "Orchestral Interlude", "bars": 10, "pct": 13 },
+        { "label": "Chorus 2", "bars": 16, "pct": 20 },
+        { "label": "Extended Outro", "bars": 10, "pct": 13 }
+      ]
+    }
+  ]
+}

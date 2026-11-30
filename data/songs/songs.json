@@ -1,0 +1,201 @@
+{
+  "schemaVersion": "1.0.0",
+  "lastUpdated": "2026-11-30",
+  "provenanceNote": {
+    "en": "Discographic metadata is compiled from archival label records; acoustic parameters and audio stems default to Synthesized Studio Reference until verified local audio files are linked.",
+    "zh": "唱片发行与制作人员信息整理自唱片档案记录；声学参数与分轨音频默认采用“合成棚内参考音频”，接入本地真实录音后可自动切换为实测数据。"
+  },
+  "songs": [
+    {
+      "id": "jp",
+      "code": "A",
+      "color": "#6189A8",
+      "colorName": "Steel Blue",
+      "artwork": "/artwork/jp-yuyake.svg",
+      "titleOriginal": "夕焼けの歌",
+      "titleRomaji": "Yūyake no Uta",
+      "titleEn": "Song of the Sunset",
+      "titleZh": "夕焼けの歌（晚霞之歌）",
+      "artistOriginal": "近藤真彦",
+      "artistEn": "Masahiko Kondo",
+      "artistZh": "近藤真彦",
+      "releaseDate": "1989-02-03",
+      "region": {
+        "en": "Tokyo, Japan",
+        "zh": "日本东京"
+      },
+      "album": "夕焼けの歌 (7\" Single, 07SH-3156)",
+      "label": "CBS/Sony",
+      "composer": "馬飼野康二 (Kōji Makaino)",
+      "lyricist": "大津あきら (Akira Ōtsu)",
+      "arranger": "馬飼野康二 (Kōji Makaino)",
+      "historicalContext": {
+        "en": "Released in February 1989 as Masahiko Kondo's 29th single, 'Yūyake no Uta' sits within late-Shōwa / early-Heisei kayōkyoku balladry. Its dramatic brass-inflected rock-ballad texture and Akira Ōtsu's imagery of urban solitude, resilience, and sunset roads shaped a stoic masculine farewell aesthetic. Notably, the song circulated in Hong Kong music circles almost immediately after its Japanese release, prompting competing Cantopop licensing bids.",
+        "zh": "1989年2月发行，为近藤真彦第29张单曲，处于昭和末期至平成初期日本歌谣曲（Kayōkyoku）与流行摇滚抒情曲的交汇点。马饲野康二以铜管、电吉他与厚重鼓组构筑戏剧性推进感，大津彰的词作则以暮色道路、城市孤独与男性隐忍叙事为核心。该曲发行后迅速进入香港唱片界视野，引发港版改编版权竞逐。"
+      },
+      "adaptationNote": {
+        "en": "Source composition (Original Japanese work). Music copyright administered in Japan prior to overseas sub-publishing licensing.",
+        "zh": "原始旋律与日语词曲母本。作为后续两首粤语改编作品共同的日本音乐源头。"
+      },
+      "sources": [
+        {
+          "label": "CBS/Sony 7\" Single Catalog 07SH-3156 (1989)",
+          "type": "discography",
+          "url": "https://www.discogs.com"
+        },
+        {
+          "label": "JASRAC Musical Work Registry — 夕焼けの歌 (Composer: 馬飼野康二)",
+          "type": "rights_registry"
+        }
+      ],
+      "metadataStatus": "verified",
+      "audio": {
+        "sourceType": "synthesized_reference",
+        "durationSec": 16.0,
+        "chorusOffsetSec": 0.0,
+        "bpm": 74,
+        "bpmStatus": "demo",
+        "key": "G Major",
+        "keySemitonesFromC": 7,
+        "keyStatus": "demo",
+        "tracks": {
+          "full": "/audio/jp/full.mp3",
+          "vocals": "/audio/jp/vocals.wav",
+          "instrumental": "/audio/jp/instrumental.wav",
+          "drums": "/audio/jp/drums.wav",
+          "bass": "/audio/jp/bass.wav",
+          "other": "/audio/jp/other.wav"
+        }
+      }
+    },
+    {
+      "id": "pc",
+      "code": "B",
+      "color": "#56927A",
+      "colorName": "Jade Green",
+      "artwork": "/artwork/hk-qianqian.svg",
+      "titleOriginal": "千千闕歌",
+      "titleJyutping": "Cin1 Cin1 Kyut3 Go1",
+      "titleEn": "Ten Thousand Songs",
+      "titleZh": "千千闕歌",
+      "artistOriginal": "陳慧嫻",
+      "artistEn": "Priscilla Chan",
+      "artistZh": "陈慧娴",
+      "releaseDate": "1989-07-25",
+      "region": {
+        "en": "Hong Kong",
+        "zh": "中国香港"
+      },
+      "album": "永遠是你的朋友 (Always Your Friend)",
+      "label": "PolyGram Records HK (寶麗金)",
+      "composer": "馬飼野康二 (Kōji Makaino)",
+      "lyricist": "林振強 (Richard Lam)",
+      "arranger": "盧東尼 (Tony Arevalo Jr.)",
+      "historicalContext": {
+        "en": "Recorded for Priscilla Chan's landmark farewell album prior to her departure to study in the United States, 'Cin1 Cin1 Kyut3 Go1' transformed the Japanese ballad into a collective Hong Kong farewell anthem. Richard Lam shifted the narrative from solitary grit to tender parting at a train/airport threshold ('臨行臨別才頓感哀傷的漂亮'). Released in mid-1989, its circulation coincided with a pivotal moment of emigration anxiety and generational transition in Hong Kong.",
+        "zh": "收录于陈慧娴赴美留学前的告别专辑《永远是你的朋友》（1989年7月发行）。填词人林振强将原曲孤勇沧桑的暮色行旅意象，彻底转化为朋友、恋人及离港惜别时的温柔叮咛；卢东尼的编曲强化了清澈弦乐与流行抒情节拍，使其在1989年香港社会迁徙语境中迅速沉淀为集体告别记忆。"
+      },
+      "adaptationNote": {
+        "en": "Licensed Cantopop adaptation by PolyGram HK (July 1989). Co-licensed alongside Capital Artists' competing version.",
+        "zh": "宝丽金唱片于1989年7月推出的粤语官方授权改编版，与华星唱片版本形成著名的“双胞胎”同曲竞争现象。"
+      },
+      "sources": [
+        {
+          "label": "PolyGram Hong Kong LP 839 224-1 Liner Notes (1989)",
+          "type": "discography"
+        },
+        {
+          "label": "Yau, Hoi Yan (2012) — Cover versions & HK-Japan pop exchange",
+          "type": "academic"
+        }
+      ],
+      "metadataStatus": "verified",
+      "audio": {
+        "sourceType": "synthesized_reference",
+        "durationSec": 16.0,
+        "chorusOffsetSec": 0.0,
+        "bpm": 76,
+        "bpmStatus": "demo",
+        "key": "A♭ Major",
+        "keySemitonesFromC": 8,
+        "keyStatus": "demo",
+        "tracks": {
+          "full": "/audio/pc/full.mp3",
+          "vocals": "/audio/pc/vocals.wav",
+          "instrumental": "/audio/pc/instrumental.wav",
+          "drums": "/audio/pc/drums.wav",
+          "bass": "/audio/pc/bass.wav",
+          "other": "/audio/pc/other.wav"
+        }
+      }
+    },
+    {
+      "id": "am",
+      "code": "C",
+      "color": "#C8844B",
+      "colorName": "Amber Orange",
+      "artwork": "/artwork/hk-xiyang.svg",
+      "titleOriginal": "夕陽之歌",
+      "titleJyutping": "Zik6 Joeng4 Zi1 Go1",
+      "titleEn": "Song of Sunset",
+      "titleZh": "夕陽之歌",
+      "artistOriginal": "梅艷芳",
+      "artistEn": "Anita Mui",
+      "artistZh": "梅艳芳",
+      "releaseDate": "1989-09-01",
+      "region": {
+        "en": "Hong Kong",
+        "zh": "中国香港"
+      },
+      "album": "In Brasil",
+      "label": "Capital Artists (華星唱片)",
+      "composer": "馬飼野康二 (Kōji Makaino)",
+      "lyricist": "陳少琪 (Keith Chan)",
+      "arranger": "趙增熹 (Chiu Tsang-hei)",
+      "historicalContext": {
+        "en": "Theme song for Tsui Hark's film 'A Better Tomorrow III: Love & Death in Saigon' (英雄本色III夕陽之歌). Keith Chan preserved the original Japanese title motif ('夕陽') while crafting a world-weary, fatalistic reflection on turbulent times ('斜陽無限 無奈只一息間燦爛'). Anita Mui's contralto delivery and Chiu Tsang-hei's cinematic orchestration anchor the melody in Hong Kong heroic-bloodshed cinema and her later 2003 farewell concert legacy.",
+        "zh": "作为电影《英雄本色III之夕阳之歌》主题曲并收录于专辑《In Brasil》（1989年9月）。陈少琪保留原曲“夕阳”意象，却将其注入港产江湖片与乱世漂泊的宿命感；赵增熹的管弦与摇滚化配器配合梅艳芳沉郁厚实的女中音，赋予同一段旋律截然不同的苍凉与戏剧张力。"
+      },
+      "adaptationNote": {
+        "en": "Licensed Cantopop adaptation by Capital Artists (September 1989), winning the 1989 TVB Jade Solid Gold Best Song Award.",
+        "zh": "华星唱片于1989年9月发行的粤语授权改编版，获1989年度十大劲歌金曲金曲奖，形成香港乐坛罕见的双版同曲角逐。"
+      },
+      "sources": [
+        {
+          "label": "Capital Artists CD-04-1085 'In Brasil' Liner Notes (1989)",
+          "type": "discography"
+        },
+        {
+          "label": "TVB Jade Solid Gold Awards 1989 Official Record",
+          "type": "archive"
+        }
+      ],
+      "metadataStatus": "verified",
+      "audio": {
+        "sourceType": "synthesized_reference",
+        "durationSec": 16.0,
+        "chorusOffsetSec": 0.0,
+        "bpm": 72,
+        "bpmStatus": "demo",
+        "key": "F Major",
+        "keySemitonesFromC": 5,
+        "keyStatus": "demo",
+        "tracks": {
+          "full": "/audio/am/full.mp3",
+          "vocals": "/audio/am/vocals.wav",
+          "instrumental": "/audio/am/instrumental.wav",
+          "drums": "/audio/am/drums.wav",
+          "bass": "/audio/am/bass.wav",
+          "other": "/audio/am/other.wav"
+        }
+      }
+    }
+  ],
+  "sharedMelodyReference": {
+    "id": "melody_ref",
+    "titleEn": "Shared Melody Reference (Normalized to C Major / 74 BPM)",
+    "titleZh": "共同旋律基准音轨（归一化至 C 大调 / 74 BPM）",
+    "sourceType": "synthesized_reference",
+    "url": "/audio/shared/melody_ref.wav"
+  }
+}

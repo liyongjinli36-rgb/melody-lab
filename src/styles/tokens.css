@@ -1,0 +1,37 @@
+:root {
+  /* Core Studio / Archival Surfaces */
+  --bg-primary: #101214;
+  --bg-secondary: #191C20;
+  --bg-tertiary: #20242A;
+  --bg-elevated: #242930;
+
+  /* Hairlines & Dividers */
+  --border-subtle: #30353B;
+  --border-active: #454C55;
+
+  /* Typography Ink */
+  --text-primary: #F0EFEB;
+  --text-secondary: #969DA5;
+  --text-muted: #676E77;
+
+  /* Archival Vinyl Gold */
+  --accent-gold: #C2A478;
+  --accent-gold-dim: rgba(194, 164, 120, 0.16);
+
+  /* Fixed Song Identity Colors (Low-Saturation Studio Palette) */
+  --song-jp: #6189A8;      /* 夕焼けの歌 — Steel Blue */
+  --song-jp-dim: rgba(97, 137, 168, 0.16);
+  --song-pc: #56927A;      /* 千千闕歌 — Jade Green */
+  --song-pc-dim: rgba(86, 146, 122, 0.16);
+  --song-am: #C8844B;      /* 夕陽之歌 — Amber Orange */
+  --song-am-dim: rgba(200, 132, 75, 0.16);
+
+  /* Typography Families */
+  --font-serif: 'Instrument Serif', 'Noto Serif SC', 'Noto Serif JP', Georgia, serif;
+  --font-sans: 'Inter', 'Noto Sans SC', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Spacing & Radii (Restrained Studio Geometry) */
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+}

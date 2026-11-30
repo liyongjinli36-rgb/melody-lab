@@ -1,0 +1,108 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataStatus": "demo",
+  "note": {
+    "en": "Normalized 16-second chorus phrase map (bars 1–8). Original pitches reflect each version's native key (JP: G Major, PC: A♭ Major, AM: F Major); Normalized pitches map all three to C Major (MIDI 60 = C4) for interval comparison.",
+    "zh": "副歌8小节（16秒参考窗口）乐句对齐图谱。原始音高对应各自原调（日版 G 大调、陈版 A♭ 大调、梅版 F 大调）；归一化音高则统一移调至 C 大调（C4 = MIDI 60）以揭示音程结构。"
+  },
+  "phrases": [
+    {
+      "id": "p1",
+      "labelEn": "Phrase A1 · Opening Hook",
+      "labelZh": "乐句 A1 · 副歌主题起句",
+      "lyricCue": {
+        "jp": "ああ 夕焼けが",
+        "pc": "來日縱是千千闕歌",
+        "am": "斜陽無限 無奈"
+      },
+      "alignedStartSec": 0.0,
+      "alignedEndSec": 4.0,
+      "originalAnchorsSec": {
+        "jp": [0.0, 4.0],
+        "pc": [0.0, 3.89],
+        "am": [0.0, 4.11]
+      },
+      "annotationEn": "Shared stepwise lift into the iconic 5th-to-6th-degree yearning peak. AM slightly delays downbeat 2.",
+      "annotationZh": "三版共享的级进上行至五度/六度高点动机；梅艳芳版在第二小节起拍略有微滞后。"
+    },
+    {
+      "id": "p2",
+      "labelEn": "Phrase A2 · Descending Response",
+      "labelZh": "乐句 A2 · 下行回应句",
+      "lyricCue": {
+        "jp": "沈むように 男の涙は",
+        "pc": "飄於遠方我路上",
+        "am": "只一息間燦爛 隨雲霞漸散"
+      },
+      "alignedStartSec": 4.0,
+      "alignedEndSec": 8.0,
+      "originalAnchorsSec": {
+        "jp": [4.0, 8.0],
+        "pc": [3.89, 7.79],
+        "am": [4.11, 8.22]
+      },
+      "annotationEn": "Scalar descent over vi–iii harmony; PC trims ornamental passing notes, AM adds expressive portamento.",
+      "annotationZh": "在 vi–iii 和声上顺阶下行；陈版句尾收束干净，梅版则加入下滑动音。"
+    },
+    {
+      "id": "p3",
+      "labelEn": "Phrase B1 · Subdominant Lift",
+      "labelZh": "乐句 B1 · 下属和弦抬升",
+      "lyricCue": {
+        "jp": "夢の破片を 抱きしめて",
+        "pc": "來日縱是千千晚星",
+        "am": "遲遲年月 難耐這一生"
+      },
+      "alignedStartSec": 8.0,
+      "alignedEndSec": 12.0,
+      "originalAnchorsSec": {
+        "jp": [8.0, 12.0],
+        "pc": [7.79, 11.68],
+        "am": [8.22, 12.33]
+      },
+      "annotationEn": "Subdominant IV lift mirrors Phrase A1 an octave/third higher in tension; Cantonese parallel couplets lock onto the rhythm.",
+      "annotationZh": "下属和弦抬升形成全曲第二次情绪推高；陈版在此以对称排比“千千晚星”呼应前句。"
+    },
+    {
+      "id": "p4",
+      "labelEn": "Phrase B2 · Cadential Resolution",
+      "labelZh": "乐句 B2 · 属和弦收束",
+      "lyricCue": {
+        "jp": "ひとり歩く この街で",
+        "pc": "亮過今晚月亮",
+        "am": "的變幻 暮色中漸淡"
+      },
+      "alignedStartSec": 12.0,
+      "alignedEndSec": 16.0,
+      "originalAnchorsSec": {
+        "jp": [12.0, 16.0],
+        "pc": [11.68, 15.58],
+        "am": [12.33, 16.44]
+      },
+      "annotationEn": "Divergent harmonic coloring: AM introduces minor-iv shadow right before Vsus4->V, while PC floats cleanly.",
+      "annotationZh": "三版文化气质差异最明显的一句：梅版在终结前借用小下属和声制造余韵，陈版清亮上扬。"
+    }
+  ],
+  "pianoRollNotes": [
+    { "id": "n1", "start": 0.25, "dur": 0.75, "cMidi": 64, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n2", "start": 1.0, "dur": 0.5, "cMidi": 67, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n3", "start": 1.5, "dur": 1.0, "cMidi": 69, "jpOffset": 0, "pcOffset": 0, "amOffset": -0.2, "shared": true, "tag": "ornament" },
+    { "id": "n4", "start": 2.5, "dur": 0.5, "cMidi": 67, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n5", "start": 3.0, "dur": 0.9, "cMidi": 72, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "peak" },
+
+    { "id": "n6", "start": 4.25, "dur": 0.75, "cMidi": 71, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n7", "start": 5.0, "dur": 0.75, "cMidi": 69, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n8", "start": 5.75, "dur": 0.75, "cMidi": 67, "jpOffset": 0, "pcOffset": 0, "amOffset": -1, "shared": false, "tag": "divergence" },
+    { "id": "n9", "start": 6.5, "dur": 1.3, "cMidi": 64, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "sustain" },
+
+    { "id": "n10", "start": 8.25, "dur": 0.75, "cMidi": 65, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n11", "start": 9.0, "dur": 0.75, "cMidi": 69, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n12", "start": 9.75, "dur": 0.75, "cMidi": 72, "jpOffset": 0, "pcOffset": 0, "amOffset": -0.3, "shared": true, "tag": "peak" },
+    { "id": "n13", "start": 10.5, "dur": 1.2, "cMidi": 71, "jpOffset": 0, "pcOffset": 1, "amOffset": 0, "shared": false, "tag": "divergence" },
+
+    { "id": "n14", "start": 12.25, "dur": 0.75, "cMidi": 69, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n15", "start": 13.0, "dur": 0.75, "cMidi": 67, "jpOffset": 0, "pcOffset": 0, "amOffset": -1, "shared": false, "tag": "divergence" },
+    { "id": "n16", "start": 13.75, "dur": 0.75, "cMidi": 65, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "" },
+    { "id": "n17", "start": 14.5, "dur": 1.4, "cMidi": 62, "jpOffset": 0, "pcOffset": 0, "amOffset": 0, "shared": true, "tag": "cadence" }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.0.0",
+  "essays": [
+    {
+      "id": "transnational_industry",
+      "tagEn": "01 / Transnational Music Industry",
+      "tagZh": "01 / 跨国唱片工业脉络",
+      "titleEn": "From Tokyo Studio to Kowloon Pressing Plant: How HK–Japan Licensing Worked",
+      "titleZh": "从东京录音室到香港黑胶线：1980年代日港跨国音乐生产机制",
+      "bodyEn": "Between the late 1970s and early 1990s, Hong Kong's booming Cantonese music market operated in tight circulation with Japan's idol and kayōkyoku industry. PolyGram, Capital Artists, and EMI monitored Oricon charts weekly, acquiring sub-publishing licenses via JASRAC-affiliated publishers. Far from passive copying, Hong Kong producers treated the Japanese melody as raw architectural scaffolding onto which local arrangers, session players, and star vocalists built distinctly Cantonese urban narratives.",
+      "bodyZh": "1970年代末至1990年代初，蓬勃发展的香港粤语唱片市场与日本歌谣曲及偶像工业形成紧密循环。宝丽金、华星与百代等公司持续追踪日本公信榜动向，通过 JASRAC 关联版权机构引入词曲转授权。然而香港制作团队并非简单翻录，而是将日本旋律视作“建筑骨架”，由本地编曲人、乐手与歌手重新浇筑粤语城市叙事。"
+    },
+    {
+      "id": "localization_cantonese",
+      "tagEn": "02 / Linguistic & Musical Localization",
+      "tagZh": "02 / 粤语声调与本土化填词机制",
+      "titleEn": "Cantonese Tone–Melody Discipline as Cultural Translation",
+      "titleZh": "“协音”的约束与创造：作为文化转译的粤语填词传统",
+      "bodyEn": "Because Cantonese is a tonal language with six contrastive tones, fitting Cantonese words onto a fixed Japanese melody is technically far stricter than translating between non-tonal languages. Lyricists Richard Lam and Keith Chan had to match relative lexical tone heights to Makaino Kōji's pre-existing pitch contours—while simultaneously replacing Akira Ōtsu's masculine Shōwa solitude with themes immediately legible to Hong Kong audiences in 1989: farewell before overseas study, cinema brotherhood, and historical uncertainty.",
+      "bodyZh": "粤语具有六个舒声调，词义高度依赖相对音高走向。将粤语填入既定日语旋律，在技术上远比非声调语言翻唱苛刻得多。林振强与陈少琪必须在“协音”框架内贴合马饲野康二的音高起伏，同时把大津彰的日本昭和男性孤勇，改写为1989年香港听众最敏感的留学别离、银幕江湖与时代沧桑。"
+    },
+    {
+      "id": "authenticity_yau",
+      "tagEn": "03 / Authenticity & Cultural Belonging",
+      "tagZh": "03 / 音乐原真性与文化归属",
+      "titleEn": "Beyond 'Original vs. Copy': Hoi Yan Yau on Cover Versions and Identity",
+      "titleZh": "超越“原版／翻唱”二元对立：从音乐原真性到香港集体记忆",
+      "bodyEn": "Drawing on Hoi Yan Yau's scholarship on Hong Kong cover versions of Japanese pop songs, musical authenticity in East Asia cannot be reduced to compositional origin alone. When a song is re-voiced in Cantonese, embedded into local film soundtracks (A Better Tomorrow III), and performed at life-defining concerts (Priscilla Chan's 1989 departure; Anita Mui's 2003 farewell), listeners experience the work not as a foreign borrow, but as an authentic vessel of Hong Kong collective memory. A melody may be composed in Tokyo yet belong culturally to Hong Kong.",
+      "bodyZh": "结合学者丘凯茵（Hoi Yan Yau）对香港改编日本流行曲的研究可见，东亚流行音乐的“原真性”（Musical Authenticity）不能简化为作曲家国籍。当同一条旋律经过粤语重新发声、融入港产片声画记忆（《英雄本色III》）并伴随陈慧娴1989年告别与梅艳芳2003年终场演出，它在听众心中便完成了从“借用”（Borrowing）向“归属”（Belonging）的转化：旋律生于东京，文化身份却可以长成于香港。"
+    }
+  ]
+}

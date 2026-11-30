@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataStatus": "empty_waiting_collection",
+  "note": {
+    "en": "By default, no survey responses are fabricated. Responses submitted in this browser are persisted locally in localStorage and can be exported as JSON/CSV for quantitative analysis. A clearly labeled Demo Preview toggle is provided strictly for UI inspection.",
+    "zh": "遵循学术诚信原则，默认不预置任何虚构问卷结果。您可在浏览器中完成真实匿名盲听实验（自动保存于本地并支持导出 JSON/CSV），亦可手动开启带有明确“演示样例”标签的预览模式。"
+  },
+  "stimuli": [
+    {
+      "id": "stim_melody_only",
+      "layer": "melody",
+      "songId": "shared",
+      "labelEn": "Stimulus A — Isolated Shared Melody (No Lyrics / No Arrangement)",
+      "labelZh": "刺激材料 A — 剥离歌词与配器的共同主旋律"
+    },
+    {
+      "id": "stim_jp_inst",
+      "layer": "instrumental",
+      "songId": "jp",
+      "labelEn": "Stimulus B — Japanese Original Instrumental (No Vocals)",
+      "labelZh": "刺激材料 B — 日本原版纯伴奏（无人声）"
+    },
+    {
+      "id": "stim_pc_inst",
+      "layer": "instrumental",
+      "songId": "pc",
+      "labelEn": "Stimulus C — PolyGram HK Instrumental (千千闕歌, No Vocals)",
+      "labelZh": "刺激材料 C — 香港宝丽金版纯伴奏（《千千闕歌》无人声）"
+    },
+    {
+      "id": "stim_am_inst",
+      "layer": "instrumental",
+      "songId": "am",
+      "labelEn": "Stimulus D — Capital Artists Instrumental (夕陽之歌, No Vocals)",
+      "labelZh": "刺激材料 D — 香港华星版纯伴奏（《夕陽之歌》无人声）"
+    },
+    {
+      "id": "stim_recon_jp_pc",
+      "layer": "reconstruction",
+      "songId": "recon",
+      "labelEn": "Stimulus E — Experimental Reconstruction (JP Instrumental + Cantonese Vocal)",
+      "labelZh": "刺激材料 E — 跨版本重构实验（日本原版伴奏 + 陈慧娴粤语人声）"
+    }
+  ],
+  "demoPreviewDataset": {
+    "warning": "DEMO DATA FOR UI TESTING ONLY — NOT REAL SURVEY PARTICIPANTS",
+    "sampleSize": 28,
+    "culturalAttributionPct": [
+      { "stimulus": "Melody Only", "jp": 25, "hk": 21, "uncertain": 54 },
+      { "stimulus": "JP Instrumental", "jp": 68, "hk": 18, "uncertain": 14 },
+      { "stimulus": "PC Instrumental", "jp": 29, "hk": 57, "uncertain": 14 },
+      { "stimulus": "JP Inst + PC Vocal", "jp": 32, "hk": 54, "uncertain": 14 }
+    ],
+    "emotionMeanRatings": [
+      { "dimension": "Nostalgia", "jp": 4.1, "pc": 4.6, "am": 4.5 },
+      { "dimension": "Warmth", "jp": 3.0, "pc": 4.4, "am": 2.9 },
+      { "dimension": "Tragic Gravity", "jp": 3.6, "pc": 3.1, "am": 4.8 },
+      { "dimension": "Heroic Resilience", "jp": 4.3, "pc": 2.6, "am": 4.0 }
+    ]
+  }
+}

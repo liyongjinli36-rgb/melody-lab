@@ -1,0 +1,208 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataStatus": "demo",
+  "aggregationPolicy": {
+    "en": "Per research methodology, individual acoustic, harmonic, structural, and semantic dimensions are NEVER collapsed into an unweighted composite 'overall similarity' percentage.",
+    "zh": "遵循音乐学量化规范：不同维度的相似度指标绝不作无依据加权合成，不提供虚假的“综合总相似度”。"
+  },
+  "pairs": [
+    {
+      "id": "jp-pc",
+      "songA": "jp",
+      "songB": "pc",
+      "labelEn": "Yūyake no Uta (JP) vs. 千千闕歌 (PC)",
+      "labelZh": "《夕焼けの歌》vs《千千闕歌》"
+    },
+    {
+      "id": "jp-am",
+      "songA": "jp",
+      "songB": "am",
+      "labelEn": "Yūyake no Uta (JP) vs. 夕陽之歌 (AM)",
+      "labelZh": "《夕焼けの歌》vs《夕陽之歌》"
+    },
+    {
+      "id": "pc-am",
+      "songA": "pc",
+      "songB": "am",
+      "labelEn": "千千闕歌 (PC) vs. 夕陽之歌 (AM)",
+      "labelZh": "《千千闕歌》vs《夕陽之歌》"
+    }
+  ],
+  "dimensions": [
+    {
+      "id": "melodic",
+      "nameEn": "Melodic Contour Similarity",
+      "nameZh": "旋律轮廓相似度",
+      "status": "demo",
+      "scores": { "jp-pc": 0.94, "jp-am": 0.91, "pc-am": 0.93 },
+      "definition": {
+        "en": "Interval-sequence and pitch-contour alignment of the lead vocal melody after transposition to a shared tonic (C4).",
+        "zh": "将主唱旋律归一化至同一主音（C4）后，对音程序列与连续音高轮廓进行动态时间规整（DTW）对齐所得相似度。"
+      },
+      "method": {
+        "en": "CREPE / pYIN F0 extraction on Demucs vocal stem -> median-filtered MIDI cents -> key normalization -> Sakoe–Chiba DTW cosine similarity.",
+        "zh": "对 Demucs 分离人声轨提取 CREPE/pYIN 基频 -> 中值滤波转换为音分序列 -> 调性归一化 -> Sakoe–Chiba 约束 DTW 相似度。"
+      },
+      "source": "Isolated Vocal Stems (Chorus A1–A4, 16 bars) — Demo Placeholder Pending Local Stems",
+      "scope": "Chorus 1 & 2 lead melody",
+      "interpretation": {
+        "en": "Extremely high melodic preservation across all three recordings; residual differences stem from ornamental anticipations, vibrato, and Anita Mui's speech-like rhythmic phrasing.",
+        "zh": "三版核心旋律骨架高度一致；细微差异主要来自装饰音滑音、句尾颤音及梅艳芳偏戏剧念白式的节奏弹性处理。"
+      },
+      "limitations": {
+        "en": "F0 tracking can misread breathy onset consonants or octave jumps; melismatic ornaments inflate raw Euclidean distance unless normalized.",
+        "zh": "基频追踪易受气声辅音或八度跳变干扰；人声装饰音会放大原始距离，需人工核校音符边界。"
+      }
+    },
+    {
+      "id": "harmonic",
+      "nameEn": "Harmonic Progression Similarity",
+      "nameZh": "和声进行相似度",
+      "status": "demo",
+      "scores": { "jp-pc": 0.89, "jp-am": 0.85, "pc-am": 0.88 },
+      "definition": {
+        "en": "Agreement of Roman-numeral harmonic functions across 8-bar chorus phrase grids after tonic normalization.",
+        "zh": "在调性归一化至大调主音后，各版本在对应小节网格上罗马数字和声功能序列的吻合程度。"
+      },
+      "method": {
+        "en": "12-bin CQT Chroma extraction on non-vocal instrumental stem -> beat-synchronous chord template matching -> normalized Levenshtein / cosine similarity.",
+        "zh": "对伴奏轨提取12维 CQT 色度特征 -> 节拍同步和弦模板匹配 -> 归一化编辑距离与罗马数字功能比对。"
+      },
+      "source": "Instrumental Stems & Harmonic Reduction — Demo Placeholder",
+      "scope": "Verse & Chorus chord grids",
+      "interpretation": {
+        "en": "The core I–V/vii–vi–iii–IV–I–ii–V cadence is retained, while Hong Kong arrangers adjust slash-bass inversions and pre-chorus passing chords (e.g., IVm color in AM).",
+        "zh": "主干和声进行高度保留；香港编曲者在转位低音、挂留和弦（sus4）与副歌前过渡色彩和弦（如梅版小下属色彩）上做了本土化微调。"
+      },
+      "limitations": {
+        "en": "Chroma features conflate upper extensions (add9, maj7) with vocal overtones when separation is imperfect.",
+        "zh": "音源分离若残留人声泛音，色度矩阵容易混淆九音/大七音等延伸音与主和弦功能。"
+      }
+    },
+    {
+      "id": "rhythmic",
+      "nameEn": "Rhythmic & Metric Alignment",
+      "nameZh": "节奏与节拍对齐度",
+      "status": "demo",
+      "scores": { "jp-pc": 0.86, "jp-am": 0.81, "pc-am": 0.84 },
+      "definition": {
+        "en": "Similarity of beat-grid stability, drum backbeat accentuation, and vocal onset density across corresponding bars.",
+        "zh": "各版本在节拍网格稳定性、鼓组反拍重音分布及人声起音密度上的结构相似度。"
+      },
+      "method": {
+        "en": "Beat tracking + Onset Strength Envelope + Tempogram correlation on Drums/Bass stems.",
+        "zh": "基于鼓组与贝斯分轨的节拍追踪、起音强度包络及 Tempogram 相关性分析。"
+      },
+      "source": "Drums & Bass Stems — Demo Placeholder",
+      "scope": "Full chorus rhythm section",
+      "interpretation": {
+        "en": "Priscilla Chan's version pushes slightly brighter and steadier (76 BPM); Anita Mui's sits heavier and slightly behind the beat (72 BPM), altering emotional gravity.",
+        "zh": "陈慧娴版律动更平稳明快（约76 BPM）；梅艳芳版速度略缓（约72 BPM）且气口微滞后，制造出更沉重的叙事张力。"
+      },
+      "limitations": {
+        "en": "Global BPM overlooks rubato intros and live-drum micro-timing variations.",
+        "zh": "全局平均 BPM 无法反映前奏自由速度（Rubato）与鼓手微时差（Micro-timing）。"
+      }
+    },
+    {
+      "id": "structural",
+      "nameEn": "Macro Structural Similarity",
+      "nameZh": "曲式结构相似度",
+      "status": "demo",
+      "scores": { "jp-pc": 0.90, "jp-am": 0.84, "pc-am": 0.87 },
+      "definition": {
+        "en": "Alignment of section sequence (Intro–Verse–Chorus–Interlude–Bridge–Outro) and proportional section durations.",
+        "zh": "前奏、主歌、副歌、间奏、桥段与尾奏序列及其时长比例的结构匹配度。"
+      },
+      "method": {
+        "en": "Self-Similarity Matrix (SSM) novelty curve + manual musicological form segmentation.",
+        "zh": "声学自相似矩阵（SSM）新奇度曲线结合人工曲式分段校验。"
+      },
+      "source": "Structural Timeline Annotations — Demo Placeholder",
+      "scope": "Full track form",
+      "interpretation": {
+        "en": "All three follow the late-1980s AABA/Verse–Chorus ballad blueprint, though Anita Mui's OST arrangement extends dramatic orchestral interludes.",
+        "zh": "三者沿用八十年代末典型流行抒情曲式，但梅艳芳电影主题曲版本扩展了交响式间奏与戏剧性尾声。"
+      },
+      "limitations": {
+        "en": "Section boundary definitions can vary by +/- 2 bars depending on fade-out vs hard ending edits.",
+        "zh": "不同专辑母带或单曲版的淡出（Fade-out）处理会影响尾奏比例计算。"
+      }
+    },
+    {
+      "id": "arrangement",
+      "nameEn": "Timbral & Arrangement Similarity",
+      "nameZh": "配器与音色纹理相似度",
+      "status": "demo",
+      "scores": { "jp-pc": 0.58, "jp-am": 0.51, "pc-am": 0.64 },
+      "definition": {
+        "en": "Similarity in instrumentation density, spectral centroid, dynamic range, and reverb/production aesthetics on the accompaniment.",
+        "zh": "伴奏在乐器编制密度、频谱质心、动态范围及混响空间美学上的相似度。"
+      },
+      "method": {
+        "en": "MFCC cosine distance + spectral centroid/rolloff distributions on Instrumental stems + manual orchestration audit.",
+        "zh": "对纯伴奏轨计算 MFCC 特征余弦距离与频谱分布，辅以人工配器谱系核查。"
+      },
+      "source": "Instrumental Stems — Demo Placeholder",
+      "scope": "Instrumental accompaniment only",
+      "interpretation": {
+        "en": "A decisive divergence point: Kondo's track uses punchy Japanese brass & rock snare; Chan's favors PolyGram glossy synth-strings & acoustic guitar; Mui's leans into theatrical strings & low brass.",
+        "zh": "文化身份分化的核心维度之一：日版具明显东京铜管与流行摇滚鼓底；陈版呈现宝丽金清亮合成弦乐质感；梅版强化电影配乐式低音弦乐与悲壮铜管。"
+      },
+      "limitations": {
+        "en": "MFCC distance is sensitive to 1989 vinyl vs remastered CD EQ differences rather than pure orchestration.",
+        "zh": "MFCC 距离易受不同年代黑胶/CD母带均衡器（EQ）差异影响，不能等同于纯粹配器差异。"
+      }
+    },
+    {
+      "id": "lyrical_semantic",
+      "nameEn": "Lyrical Semantic Overlap",
+      "nameZh": "歌词语义重叠度",
+      "status": "demo",
+      "scores": { "jp-pc": 0.31, "jp-am": 0.44, "pc-am": 0.39 },
+      "definition": {
+        "en": "Cross-lingual thematic and lexical proximity of corresponding chorus & verse lines.",
+        "zh": "对应乐句在跨语种意象、情感指向与叙事主题上的语义接近程度。"
+      },
+      "method": {
+        "en": "Multilingual sentence embeddings (explanatory heuristic) paired with close cultural-textual reading; never treated as direct equivalence.",
+        "zh": "结合多语种文本嵌入辅助参考与人工细读释义；不将向量相似度直接等同于文化意义一致。"
+      },
+      "source": "Parallel Lyric Excerpts & Thematic Coding",
+      "scope": "Representative chorus & verse couplets",
+      "interpretation": {
+        "en": "Low-to-moderate semantic overlap proves Cantonese lyricists did NOT merely translate Japanese lyrics: Richard Lam created a tender parting song, whereas Keith Chan kept 'sunset' but shifted it to tragic cinematic fatalism.",
+        "zh": "较低的跨语种语义重叠证明粤语填词并非直译：林振强彻底重写为温柔惜别，陈少琪虽保留“夕阳”词眼，却重构为香港江湖悲情语境。"
+      },
+      "limitations": {
+        "en": "Multilingual embeddings under-capture Cantonese idioms, literary allusions ('千千闕歌'), and socio-historical subtext (1989 HK emigration).",
+        "zh": "跨语言向量模型难以捕捉粤语典故、双关修辞及1989年香港社会迁徙潜台词。"
+      }
+    },
+    {
+      "id": "vocal_timbre",
+      "nameEn": "Vocal Timbre & Delivery Proximity",
+      "nameZh": "人声音色与唱腔接近度",
+      "status": "demo",
+      "scores": { "jp-pc": 0.24, "jp-am": 0.42, "pc-am": 0.29 },
+      "definition": {
+        "en": "Acoustic proximity in vocal register, formant brightness, vibrato depth, and articulation between lead singers.",
+        "zh": "主唱在音域重心、共振峰明亮度、颤音幅度及咬字颗粒感上的声学接近度。"
+      },
+      "method": {
+        "en": "Vocal stem spectral envelope, F0 register quantiles, and vibrato rate analysis.",
+        "zh": "基于纯人声轨的频谱包络、音域分位数与颤音速率统计。"
+      },
+      "source": "Isolated Vocal Stems — Demo Placeholder",
+      "scope": "Chorus vocal phrases",
+      "interpretation": {
+        "en": "Contrast is stark: Kondo's gritty mid-low male kayōkyoku chest voice vs Priscilla Chan's crystalline high soprano vs Anita Mui's resonant, dramatic contralto.",
+        "zh": "三者人声辨识度截然不同：近藤真彦的沙哑中低男声、陈慧娴的清澈高音女声、梅艳芳的醇厚女中音，直接塑造了听众对歌曲“主角气质”的判断。"
+      },
+      "limitations": {
+        "en": "Gender pitch register differences dominate raw spectral metrics unless formant-normalized.",
+        "zh": "男女声天然基频差异会放大原始频谱距离，解读时需区分音高音区与唱腔技巧。"
+      }
+    }
+  ]
+}

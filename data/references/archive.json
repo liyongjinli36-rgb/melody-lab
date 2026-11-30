@@ -1,0 +1,86 @@
+{
+  "schemaVersion": "1.0.0",
+  "course": "HKUST(GZ) UCUG 2603 · East Asian Popular Music",
+  "bibliography": [
+    {
+      "id": "yau2012",
+      "citation": "Yau, Hoi Yan (2012). \"Cover Versions in Hong Kong and East Asia: Japanese Popular Music, Cantonese Covers, and Cultural Authenticity.\" Popular Music / East Asian Popular Culture scholarship.",
+      "roleEn": "Core theoretical lens on how Japanese-melody Cantopop covers construct local authenticity and collective memory rather than passive imitation.",
+      "roleZh": "核心理论支撑：阐释香港“日曲粤唱”如何通过本土化生产建立属于香港的音乐原真性与集体记忆。"
+    },
+    {
+      "id": "chu2017",
+      "citation": "Chu, Yiu-Wai (2017). Hong Kong Cantopop: A Concise History. Hong Kong University Press.",
+      "roleEn": "Historical overview of 1980s Hong Kong recording industry, PolyGram/Capital Artists rivalry, and 1990s originality debates.",
+      "roleZh": "香港粤语流行曲产业史脉络、宝丽金与华星唱片竞争及九十年代原创运动背景。"
+    },
+    {
+      "id": "wong2003",
+      "citation": "Wong, James (黃霑) (2003). The Rise and Decline of Cantopop: A Study of Hong Kong Popular Music (1949–1997). PhD Thesis, The University of Hong Kong.",
+      "roleEn": "Foundational analysis of Cantonese lyric-writing conventions, hip3 jam1 (tone-melody alignment), and socio-historical resonance.",
+      "roleZh": "粤语填词声调“协音”传统与香港社会心理变迁的奠基性文献。"
+    },
+    {
+      "id": "schellenberg2012",
+      "citation": "Schellenberg, Murray (2012). \"Does Language Determine Music? Singing in Cantonese.\" Analytical Approaches to World Music / Tone-Melody Linguistics.",
+      "roleEn": "Methodological reference for modeling Cantonese Chao tone contours vs. musical intervals without conflating tone numbers with linear pitch.",
+      "roleZh": "粤语声调五度轮廓与旋律音程对应分析方法，避免将声调编号误作线性音高。"
+    }
+  ],
+  "historicalSources": [
+    "CBS/Sony (1989). Masahiko Kondo — '夕焼けの歌' 7-inch Single (07SH-3156) archival credits.",
+    "PolyGram Records Hong Kong (1989). Priscilla Chan — '永遠是你的朋友' (839 224-1) liner notes.",
+    "Capital Artists Hong Kong (1989). Anita Mui — 'In Brasil' (CD-04-1085) & 'A Better Tomorrow III' OST credits.",
+    "TVB Jade Solid Gold Awards (1989) official broadcast & award archive."
+  ],
+  "technicalMethods": [
+    {
+      "stageEn": "Stem Separation",
+      "stageZh": "音源分离",
+      "detailEn": "Hybrid Transformer Demucs (htdemucs) separating Vocals, Drums, Bass, and Other stems; offline Python pipeline (scripts/audio_processing/prepare_stems.py).",
+      "detailZh": "采用 Hybrid Transformer Demucs (htdemucs) 分离人声、鼓组、贝斯与其他乐器轨，离线 Python 脚本预处理。"
+    },
+    {
+      "stageEn": "Pitch & Alignment",
+      "stageZh": "基频追踪与动态对齐",
+      "detailEn": "Librosa pYIN / CREPE F0 extraction + tonic normalization + constrained Dynamic Time Warping (DTW) with manual anchor verification.",
+      "detailZh": "Librosa pYIN / CREPE 提取基频，移调归一化后执行约束动态时间规整（DTW）并结合人工乐句锚点校验。"
+    },
+    {
+      "stageEn": "Harmonic & Spectral",
+      "stageZh": "和声色度与音色特征",
+      "detailEn": "12-bin CQT Chroma vectors, beat-synchronous chord matching, MFCC spectral comparison, and LUFS loudness normalization.",
+      "detailZh": "12维 CQT 色度矩阵、节拍同步和弦识别、MFCC 频谱对比及 ITU-R BS.1770 响度归一化。"
+    }
+  ],
+  "teamContributions": [
+    {
+      "memberEn": "Member A — Musicology, Historical Archiving & Cantonese Linguistics",
+      "memberZh": "成员 A — 音乐本体分析、历史档案考证与粤语声调研究",
+      "itemsEn": [
+        "Archival verification of 1989 discographies, licensing timeline, and Hoi Yan Yau literature synthesis",
+        "Cantonese Chao-contour tone-melody mapping and parallel Japanese/Cantonese lyrical close reading",
+        "Classroom presentation script & cultural interpretation (Chapters 01, 02, 06)"
+      ],
+      "itemsZh": [
+        "1989年日港唱片档案、版权时间轴与丘凯茵等核心学术文献梳理",
+        "粤语五度声调—旋律协音分析及日/粤双语歌词平行文本细读",
+        "文化阐释文本撰写与课堂双人展示叙事设计（第01、02、06章）"
+      ]
+    },
+    {
+      "memberEn": "Member B — Audio Engineering, Quantitative MIR & Interactive Web Lab",
+      "memberZh": "成员 B — 音频工程处理、量化音乐分析与交互实验室开发",
+      "itemsEn": [
+        "Web Audio multi-track engine, real PCM waveform computation, and Reconstruction Lab synchronization",
+        "Offline Python Demucs + Librosa MIR pipeline schemas and quantitative visualization suite",
+        "Interactive frontend architecture, bilingual UI, and Classroom Presentation Mode (Chapters 03, 04, 05)"
+      ],
+      "itemsZh": [
+        "Web Audio 多轨音频引擎、真实 PCM 波形计算与跨版本重构混音台实现",
+        "离线 Python Demucs 分轨与 Librosa 量化分析脚本及数据接口规范",
+        "数字实验室前端架构、中英双语切换与课堂投影演示模式（第03、04、05章）"
+      ]
+    }
+  ]
+}

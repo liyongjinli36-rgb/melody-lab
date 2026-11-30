@@ -1,0 +1,102 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataStatus": "demo",
+  "note": {
+    "en": "Chorus 8-bar harmonic reduction derived from published sheet reductions and lead-sheet reference; click any measure block to audition the chord context in the global engine.",
+    "zh": "副歌8小节和声功能整理自公开乐谱与声学参照，标记为示范分析数据；点击任意和弦块可在全局引擎中试听对应片段。"
+  },
+  "measures": [
+    {
+      "bar": 1,
+      "beatStartSec": 0.0,
+      "beatEndSec": 2.0,
+      "roman": "I",
+      "functionNoteEn": "Tonic anchor launching the sweeping descending chorus hook.",
+      "functionNoteZh": "主和弦稳定落点，开启副歌下行主题动机。",
+      "chords": { "jp": "G", "pc": "A♭", "am": "F" },
+      "substitution": false
+    },
+    {
+      "bar": 2,
+      "beatStartSec": 2.0,
+      "beatEndSec": 4.0,
+      "roman": "V / vii",
+      "functionNoteEn": "Stepwise bass descent (7th scale degree in bass) creates nostalgic momentum.",
+      "functionNoteZh": "低音级进下行（七音作低音），形成极具日系歌谣感的怀旧推动力。",
+      "chords": { "jp": "D/F♯", "pc": "E♭/G", "am": "C/E" },
+      "substitution": false
+    },
+    {
+      "bar": 3,
+      "beatStartSec": 4.0,
+      "beatEndSec": 6.0,
+      "roman": "vi",
+      "functionNoteEn": "Relative minor arrival; Anita Mui's arrangement doubles low strings here.",
+      "functionNoteZh": "关系小调落脚；梅艳芳版在此叠加低音弦乐增强苍凉感。",
+      "chords": { "jp": "Em", "pc": "Fm", "am": "Dm" },
+      "substitution": false
+    },
+    {
+      "bar": 4,
+      "beatStartSec": 6.0,
+      "beatEndSec": 8.0,
+      "roman": "iii (or I/3)",
+      "functionNoteEn": "Priscilla Chan's PolyGram mix leans toward clean iii7; Kondo keeps driving tonic-first-inversion color.",
+      "functionNoteZh": "和声分岔点：陈版偏向清透的 iii7，日版保持更直接的平行推进行进。",
+      "chords": { "jp": "Bm7", "pc": "Cm7", "am": "Am7 (F/A)" },
+      "substitution": true
+    },
+    {
+      "bar": 5,
+      "beatStartSec": 8.0,
+      "beatEndSec": 10.0,
+      "roman": "IV",
+      "functionNoteEn": "Subdominant lift at the emotional crest of the second chorus line.",
+      "functionNoteZh": "下属和弦抬升，对应副歌第二句的情绪高点。",
+      "chords": { "jp": "C", "pc": "D♭", "am": "B♭" },
+      "substitution": false
+    },
+    {
+      "bar": 6,
+      "beatStartSec": 10.0,
+      "beatEndSec": 12.0,
+      "roman": "I / iii",
+      "functionNoteEn": "First-inversion tonic maintains forward harmonic flow without premature closure.",
+      "functionNoteZh": "第一转位主和弦延续低音线条，避免过早终止。",
+      "chords": { "jp": "G/B", "pc": "A♭/C", "am": "F/A" },
+      "substitution": false
+    },
+    {
+      "bar": 7,
+      "beatStartSec": 12.0,
+      "beatEndSec": 14.0,
+      "roman": "ii7 / iv",
+      "functionNoteEn": "Key emotional inflection: AM introduces brief minor-subdominant (B♭m) modal darkening at the cadence.",
+      "functionNoteZh": "典型色彩替换：梅版在终结前短暂引入小下属（B♭m）借用和弦，增添悲剧宿命色彩。",
+      "chords": { "jp": "Am7", "pc": "B♭m7", "am": "Gm7 -> B♭m" },
+      "substitution": true
+    },
+    {
+      "bar": 8,
+      "beatStartSec": 14.0,
+      "beatEndSec": 16.0,
+      "roman": "Vsus4 -> V",
+      "functionNoteEn": "Suspended dominant resolution setting up the final refrain.",
+      "functionNoteZh": "属挂四解决至属和弦，承接下一轮主歌或反复。",
+      "chords": { "jp": "Dsus4 - D", "pc": "E♭sus4 - E♭", "am": "Csus4 - C" },
+      "substitution": false
+    }
+  ],
+  "chromaNormalized": {
+    "pitchClasses": ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"],
+    "description": {
+      "en": "Key-normalized 12-pitch-class chroma energy distribution (transposed to C Major) across the 8-bar chorus.",
+      "zh": "归一化至 C 大调后的副歌8小节12音级色度能量分布（Demo 示范数据）。"
+    },
+    "vectors": {
+      "jp": [0.95, 0.08, 0.48, 0.06, 0.72, 0.56, 0.09, 0.88, 0.07, 0.64, 0.05, 0.51],
+      "pc": [0.92, 0.09, 0.52, 0.07, 0.74, 0.61, 0.08, 0.85, 0.06, 0.68, 0.11, 0.49],
+      "am": [0.89, 0.07, 0.46, 0.19, 0.66, 0.65, 0.09, 0.82, 0.24, 0.62, 0.13, 0.44]
+    }
+  }
+}

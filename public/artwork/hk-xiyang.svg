@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <radialGradient id="vinylGradAM" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#191C20"/>
+      <stop offset="65%" stop-color="#101214"/>
+      <stop offset="100%" stop-color="#0B0D0F"/>
+    </radialGradient>
+    <linearGradient id="sleeveAM" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#261F19"/>
+      <stop offset="100%" stop-color="#151311"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="400" fill="url(#sleeveAM)"/>
+  <rect x="14" y="14" width="372" height="372" fill="none" stroke="#C8844B" stroke-width="1" stroke-opacity="0.45"/>
+  <rect x="20" y="20" width="360" height="360" fill="none" stroke="#30353B" stroke-width="1"/>
+
+  <text x="34" y="46" font-family="monospace" font-size="10" fill="#C8844B" letter-spacing="2">CAPITAL ARTISTS · CD-04-1085 · 1989</text>
+  <text x="366" y="46" text-anchor="end" font-family="monospace" font-size="10" fill="#969DA5">LP · OST</text>
+  <line x1="34" y1="56" x2="366" y2="56" stroke="#30353B" stroke-width="1"/>
+
+  <!-- Archival LP Motif -->
+  <circle cx="200" cy="196" r="108" fill="url(#vinylGradAM)" stroke="#30353B" stroke-width="1.2"/>
+  <circle cx="200" cy="196" r="94" fill="none" stroke="#C8844B" stroke-width="0.5" stroke-opacity="0.24"/>
+  <circle cx="200" cy="196" r="78" fill="none" stroke="#C8844B" stroke-width="0.5" stroke-opacity="0.18"/>
+  <circle cx="200" cy="196" r="62" fill="none" stroke="#C8844B" stroke-width="0.5" stroke-opacity="0.15"/>
+  <circle cx="200" cy="196" r="38" fill="#C8844B" fill-opacity="0.18" stroke="#C8844B" stroke-width="1"/>
+  <text x="200" y="186" text-anchor="middle" font-family="monospace" font-size="8" fill="#F0EFEB" letter-spacing="1.5">IN BRASIL</text>
+  <text x="200" y="213" text-anchor="middle" font-family="monospace" font-size="7" fill="#969DA5">HONG KONG · SEP</text>
+  <circle cx="200" cy="196" r="4.5" fill="#101214" stroke="#C8844B" stroke-width="1"/>
+
+  <line x1="34" y1="322" x2="366" y2="322" stroke="#30353B" stroke-width="1"/>
+  <text x="34" y="348" font-family="serif" font-size="22" fill="#F0EFEB" letter-spacing="2">夕陽之歌</text>
+  <text x="34" y="368" font-family="monospace" font-size="10" fill="#969DA5" letter-spacing="1">ANITA MUI / 梅艷芳</text>
+  <rect x="344" y="338" width="22" height="18" fill="none" stroke="#C8844B" stroke-width="1"/>
+  <text x="355" y="350" text-anchor="middle" font-family="monospace" font-size="9" fill="#C8844B">HK2</text>
+</svg>

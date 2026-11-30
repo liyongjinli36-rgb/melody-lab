@@ -1,0 +1,162 @@
+{
+  "schemaVersion": "1.0.0",
+  "copyrightNotice": {
+    "en": "Short illustrative excerpts only for academic comparison and linguistic tone-melody research; full copyrighted lyrics are omitted.",
+    "zh": "出于学术研究与版权合规考量，仅引用必要短句用于对照分析，不提供完整受版权保护歌词文本。"
+  },
+  "parallelPhrases": [
+    {
+      "id": "chorus_line_1",
+      "phraseLabelEn": "Chorus Line 1 (Bars 1–2)",
+      "phraseLabelZh": "副歌第一句（第1–2小节）",
+      "jp": {
+        "text": "ああ 夕焼けが 沈むように",
+        "romaji": "Aa yūyake ga shizumu yō ni",
+        "glossEn": "Ah, just as the evening glow sinks down...",
+        "glossZh": "啊，正如晚霞缓缓沉落一般",
+        "sentiment": "stoic / bittersweet",
+        "imagery": ["Sunset", "Descent", "Passage of youth"]
+      },
+      "pc": {
+        "text": "來日縱是千千闕歌",
+        "jyutping": "loi4 jat6 zung3 si6 cin1 cin1 kyut3 go1",
+        "glossEn": "Even if ten thousand songs await in days to come...",
+        "glossZh": "即使未来仍有千千万万首歌",
+        "sentiment": "tender / faithful",
+        "imagery": ["Songs", "Future distance", "Parting promise"]
+      },
+      "am": {
+        "text": "斜陽無限 無奈只一息間燦爛",
+        "jyutping": "ce4 joeng4 mou4 haan6 mou4 noi6 zi2 jat1 sik1 gaan1 caan3 laan6",
+        "glossEn": "Boundless setting sun—alas, brilliant for only a fleeting breath...",
+        "glossZh": "夕阳虽无限好，无奈辉煌只在瞬息之间",
+        "sentiment": "tragic / fatalistic",
+        "imagery": ["Oblique sunset", "Ephemerality", "Helplessness"]
+      },
+      "interpretation": {
+        "en": "Notice how the identical descending opening motif carries three incompatible worlds: personal nostalgic grit (JP), relational devotion across separation (PC), and fleeting splendor before historical/mortal twilight (AM).",
+        "zh": "同一段下行旋律起手式承载了三种截然不同的情感结构：日版的独行怀旧、陈版的惜别承诺，以及梅版的宿命瞬逝。"
+      }
+    },
+    {
+      "id": "chorus_line_2",
+      "phraseLabelEn": "Chorus Line 2 (Bars 3–4)",
+      "phraseLabelZh": "副歌第二句（第3–4小节）",
+      "jp": {
+        "text": "男の涙は 誰にも見せない",
+        "romaji": "Otoko no namida wa dare ni mo misenai",
+        "glossEn": "A man's tears are never shown to anyone.",
+        "glossZh": "男儿的泪水不轻易示人",
+        "sentiment": "guarded / masculine stoicism",
+        "imagery": ["Concealed tears", "Solitary resolve"]
+      },
+      "pc": {
+        "text": "飄於遠方我路上",
+        "jyutping": "piu1 jyu1 jyun5 fong1 ngo5 lou6 soeng6",
+        "glossEn": "Drifting along my distant road ahead...",
+        "glossZh": "飘散在我远行的道路之上",
+        "sentiment": "lyrical / wistful",
+        "imagery": ["Distant road", "Drifting melody", "Emigration journey"]
+      },
+      "am": {
+        "text": "隨雲霞漸散 逝去的光彩不復還",
+        "jyutping": "ceoi4 wan4 haa4 zim6 saan3 sai6 heoi3 dik1 gwong1 coi2 bat1 fu6 waan4",
+        "glossEn": "Fading with the twilight clouds, departed radiance never returns.",
+        "glossZh": "随云霞渐散，逝去的光彩永不再复返",
+        "sentiment": "melancholic / irreversible",
+        "imagery": ["Dispersing clouds", "Irreversible loss"]
+      },
+      "interpretation": {
+        "en": "Where Akira Ōtsu invokes gendered Shōwa restraint ('otoko no namida'), Richard Lam softens the line into lyrical movement ('distant road'), and Keith Chan deepens the loss into irreversibility ('never returns').",
+        "zh": "大津彰笔下的昭和男性克制（“男人的眼泪”），在林振强手中化为温润的“远方路上”，在陈少琪笔下则成为不可逆转的时代挽歌。"
+      }
+    },
+    {
+      "id": "chorus_line_3",
+      "phraseLabelEn": "Chorus Line 3 (Bars 5–6)",
+      "phraseLabelZh": "副歌第三句（第5–6小节）",
+      "jp": {
+        "text": "夢の破片を 抱きしめて",
+        "romaji": "Yume no kakera wo dakishimete",
+        "glossEn": "Holding tight to fragments of a dream...",
+        "glossZh": "紧紧抱住梦想的碎片",
+        "sentiment": "resilient / longing",
+        "imagery": ["Broken dreams", "Embrace"]
+      },
+      "pc": {
+        "text": "來日縱是千千晚星",
+        "jyutping": "loi4 jat6 zung3 si6 cin1 cin1 maan5 sing1",
+        "glossEn": "Even if ten thousand evening stars...",
+        "glossZh": "即使未来有千千万万颗晚星",
+        "sentiment": "poetic / luminous",
+        "imagery": ["Evening stars", "Night sky"]
+      },
+      "am": {
+        "text": "遲遲年月 難耐這一生的變幻",
+        "jyutping": "ci4 ci4 nin4 jyut6 naan4 noi6 ze5 jat1 sang1 dik1 bin3 waan6",
+        "glossEn": "Slowly dragging years—hard to endure a lifetime's upheavals.",
+        "glossZh": "迟缓流逝的岁月，难以忍受此生的沧桑变幻",
+        "sentiment": "weary / turbulent",
+        "imagery": ["Dragging years", "Upheaval"]
+      },
+      "interpretation": {
+        "en": "Priscilla Chan's parallel couplet structure ('千千闕歌' / '千千晚星') achieves high memorability and rhythmic symmetry in Cantonese, whereas Anita Mui's phrasing stretches syllables against turbulent upheaval.",
+        "zh": "林振强以“千千闕歌／千千晚星”对称排比强化粤语声韵记忆点；陈少琪则以“迟迟年月／变幻”紧扣人物在动荡年代的疲惫感。"
+      }
+    }
+  ],
+  "cantoneseToneMapping": {
+    "methodologyNote": {
+      "en": "Cantonese is a six-tone language (excluding checked syllables mapped to level registers). Tone numbers (1–6) are categorical labels, NOT linear pitch values! In linguistic analysis, pitch contour is represented using Chao tone letters (5 = highest, 1 = lowest): Tone 1 [55 High], Tone 2 [25 High Rising], Tone 3 [33 Mid], Tone 4 [21 Low Falling], Tone 5 [23 Low Rising], Tone 6 [22 Low]. Cantopop lyricists match relative tone-register transitions (協音 / hip3 jam1) to melodic intervals so words remain intelligible.",
+      "zh": "粤语具有六个舒声调类（入声归入对应平调高度）。声调数字1–6仅是分类标签，绝非连续音高数值！语言学上应采用五度标记法（Chao Tone Letters，5最高、1最低）：阴平1[55]、阴上2[25]、阴去3[33]、阳平4[21]、阳上5[23]、阳去6[22]。粤语填词需遵循“协音”原则，使相邻汉字的声调相对高低走向与旋律音程一致。"
+    },
+    "lines": [
+      {
+        "id": "pc_line1",
+        "songId": "pc",
+        "titleEn": "千千闕歌 — Chorus Opening: 「來日縱是千千闕歌」",
+        "titleZh": "《千千闕歌》副歌首句：「來日縱是千千闕歌」",
+        "alignmentRate": 0.88,
+        "syllables": [
+          { "char": "來", "jyutping": "loi4", "tone": 4, "chao": "21", "pitchLevel": 2.0, "midi": 63, "noteName": "E♭4", "match": "aligned" },
+          { "char": "日", "jyutping": "jat6", "tone": 6, "chao": "22", "pitchLevel": 2.3, "midi": 65, "noteName": "F4", "match": "aligned" },
+          { "char": "縱", "jyutping": "zung3", "tone": 3, "chao": "33", "pitchLevel": 3.2, "midi": 68, "noteName": "A♭4", "match": "aligned" },
+          { "char": "是", "jyutping": "si6", "tone": 6, "chao": "22", "pitchLevel": 2.3, "midi": 67, "noteName": "G4", "match": "aligned" },
+          { "char": "千", "jyutping": "cin1", "tone": 1, "chao": "55", "pitchLevel": 4.9, "midi": 72, "noteName": "C5", "match": "aligned" },
+          { "char": "千", "jyutping": "cin1", "tone": 1, "chao": "55", "pitchLevel": 4.9, "midi": 72, "noteName": "C5", "match": "aligned" },
+          { "char": "闕", "jyutping": "kyut3", "tone": 3, "chao": "33", "pitchLevel": 3.2, "midi": 70, "noteName": "B♭4", "match": "aligned" },
+          { "char": "歌", "jyutping": "go1", "tone": 1, "chao": "55", "pitchLevel": 4.9, "midi": 72, "noteName": "C5", "match": "aligned" }
+        ],
+        "linguisticCommentary": {
+          "en": "Textbook Cantopop 'hip3 jam1' (協音): the rising melodic leap from '縱' (33 Mid) through '是' (22 Low) up to the double high '千千' (55 High) mirrors the natural tonal contour, ensuring effortless linguistic clarity on the melody's peak.",
+          "zh": "粤语填词“协音”典范：「來(4)-日(6)」低平起调，「縱(3)」升至「千千(1,1)」对应旋律最高音 C5，随后「闕(3)」略降、「歌(1)」回升，声调相对高低走势与旋律音程几乎完全贴合。"
+        }
+      },
+      {
+        "id": "am_line1",
+        "songId": "am",
+        "titleEn": "夕陽之歌 — Chorus Opening: 「斜陽無限 無奈只一息間燦爛」",
+        "titleZh": "《夕陽之歌》副歌首句：「斜陽無限 無奈只一息間燦爛」",
+        "alignmentRate": 0.82,
+        "syllables": [
+          { "char": "斜", "jyutping": "ce4", "tone": 4, "chao": "21", "pitchLevel": 2.0, "midi": 60, "noteName": "C4", "match": "aligned" },
+          { "char": "陽", "jyutping": "joeng4", "tone": 4, "chao": "21", "pitchLevel": 2.0, "midi": 62, "noteName": "D4", "match": "aligned" },
+          { "char": "無", "jyutping": "mou4", "tone": 4, "chao": "21", "pitchLevel": 2.0, "midi": 65, "noteName": "F4", "match": "flexible" },
+          { "char": "限", "jyutping": "haan6", "tone": 6, "chao": "22", "pitchLevel": 2.3, "midi": 64, "noteName": "E4", "match": "aligned" },
+          { "char": "無", "jyutping": "mou4", "tone": 4, "chao": "21", "pitchLevel": 2.0, "midi": 65, "noteName": "F4", "match": "aligned" },
+          { "char": "奈", "jyutping": "noi6", "tone": 6, "chao": "22", "pitchLevel": 2.3, "midi": 67, "noteName": "G4", "match": "aligned" },
+          { "char": "只", "jyutping": "zi2", "tone": 2, "chao": "25", "pitchLevel": 3.8, "midi": 69, "noteName": "A4", "match": "aligned" },
+          { "char": "一", "jyutping": "jat1", "tone": 1, "chao": "55", "pitchLevel": 4.9, "midi": 69, "noteName": "A4", "match": "aligned" },
+          { "char": "息", "jyutping": "sik1", "tone": 1, "chao": "55", "pitchLevel": 4.9, "midi": 67, "noteName": "G4", "match": "aligned" },
+          { "char": "間", "jyutping": "gaan1", "tone": 1, "chao": "55", "pitchLevel": 4.9, "midi": 69, "noteName": "A4", "match": "aligned" },
+          { "char": "燦", "jyutping": "caan3", "tone": 3, "chao": "33", "pitchLevel": 3.2, "midi": 65, "noteName": "F4", "match": "aligned" },
+          { "char": "爛", "jyutping": "laan6", "tone": 6, "chao": "22", "pitchLevel": 2.3, "midi": 64, "noteName": "E4", "match": "aligned" }
+        ],
+        "linguisticCommentary": {
+          "en": "Keith Chan uses dense low-register Tone 4/6 syllables ('斜陽無限 無奈') to anchor the dark opening before climbing via Tone 2 ('只') into a clipped high-tone climax ('一息間' 55-55-55) and falling '燦爛' (33->22).",
+          "zh": "陈少琪刻意以密集低平调（斜陽無限 無奈，4-4-4-6-4-6）压低起势，再经阳上「只(2)」跃入高平「一息間(1-1-1)」，末两字「燦爛(3-6)」顺势坠落，语音跌宕与戏剧哀愁高度共振。"
+        }
+      }
+    ]
+  }
+}
