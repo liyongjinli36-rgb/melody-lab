@@ -8,27 +8,8 @@ class TrackMetadataUpdate(BaseModel):
     title: Optional[str] = None
     artist: Optional[str] = None
     language: Optional[str] = None
-
-
-class TrackRecord(BaseModel):
-    trackId: str
-    slot: Literal["A", "B", "C"] = "A"
-    fileHash: str
-    originalFilename: str
-    format: str
-    title: str
-    artist: str
-    language: str = "Unknown"
-    durationSec: float
-    sampleRate: int
-    channels: int
-    hasCover: bool
-    coverUrl: Optional[str] = None
-    coverPalette: List[str] = Field(default_factory=list)
-    waveformPeaks: List[float] = Field(default_factory=list)
-    availableStems: List[str] = Field(default_factory=lambda: ["original", "working"])
-    stemsStatus: Literal["not_run", "running", "ready", "unavailable", "failed"] = "not_run"
-    stemsMessage: Optional[str] = None
+    album: Optional[str] = None
+    year: Optional[str] = None
 
 
 class AnalyzeRequest(BaseModel):
@@ -41,6 +22,11 @@ class DeepSeekSettingsRequest(BaseModel):
     apiKey: str
     baseUrl: Optional[str] = None
     model: Optional[str] = None
+
+
+class SearchSettingsRequest(BaseModel):
+    provider: Literal["tavily", "brave", ""] = ""
+    apiKey: str = ""
 
 
 class LyricsUpdateRequest(BaseModel):
@@ -58,18 +44,45 @@ class HarmonyOverrideRequest(BaseModel):
     chords: List[Dict[str, Any]]
 
 
+class AlignmentAnchorRequest(BaseModel):
+    trackAId: str
+    trackBId: str
+    startA: float
+    endA: float
+    startB: float
+    endB: float
+    label: str = "Manual Anchor"
+
+
+class DiscoveryRequest(BaseModel):
+    trackAId: str
+    trackBId: Optional[str] = None
+    forceRefresh: bool = False
+
+
 class AIInterpretRequest(BaseModel):
     jobId: Optional[str] = None
     trackAId: str
     trackBId: Optional[str] = None
-    task: Literal["explain_features", "compare_songs", "translate_lyrics", "compare_themes", "research_questions"] = "compare_songs"
+    task: Literal[
+        "explain_features",
+        "compare_songs",
+        "translate_lyrics",
+        "compare_themes",
+        "research_questions",
+    ] = "compare_songs"
     targetLanguage: str = "en"
+    audienceMode: Literal["general", "researcher"] = "general"
     customPrompt: Optional[str] = None
 
 
 class RemixRequest(BaseModel):
     vocalTrackId: str
     instrumentalTrackId: str
-    startSec: float = 0.0
+    vocalStartSec: float = 0.0
+    vocalEndSec: Optional[float] = None
+    instStartSec: Optional[float] = None
+    instEndSec: Optional[float] = None
     durationSec: float = 16.0
+    semitoneShiftOverride: Optional[int] = None
     forceIncompatible: bool = False

@@ -76,6 +76,8 @@ def transcode_to_working_wav(src_path: Path, dst_wav: Path) -> None:
 def extract_metadata_and_cover(audio_path: Path, cover_out_dir: Path) -> Dict[str, object]:
     title = audio_path.stem
     artist = "Unknown Artist"
+    album = ""
+    year = ""
     language = "Unknown"
     cover_path: Optional[Path] = None
 
@@ -84,16 +86,19 @@ def extract_metadata_and_cover(audio_path: Path, cover_out_dir: Path) -> Dict[st
         if mf is not None:
             tags = mf.tags or {}
             # ID3 / MP4 / FLAC tag helpers
-            for key in ("TIT2", "title", "\xa9nam"):
-                if key in tags and tags[key]:
-                    val = tags[key]
-                    title = str(val.text[0] if hasattr(val, "text") else val[0] if isinstance(val, list) else val)
-                    break
-            for key in ("TPE1", "artist", "\xa9ART"):
-                if key in tags and tags[key]:
-                    val = tags[key]
-                    artist = str(val.text[0] if hasattr(val, "text") else val[0] if isinstance(val, list) else val)
-                    break
+            def _pick(keys: Tuple[str, ...]) -> Optional[str]:
+                for key in keys:
+                    if key in tags and tags[key]:
+                        val = tags[key]
+                        return str(val.text[0] if hasattr(val, "text") else val[0] if isinstance(val, list) else val).strip()
+                return None
+
+            title = _pick(("TIT2", "title", "\xa9nam")) or title
+            artist = _pick(("TPE1", "artist", "\xa9ART")) or artist
+            album = _pick(("TALB", "album", "\xa9alb")) or ""
+            raw_date = _pick(("TDRC", "TYER", "date", "\xa9day")) or ""
+            if raw_date:
+                year = raw_date[:4]
 
             # Extract embedded cover art
             raw_cover: Optional[bytes] = None
@@ -125,6 +130,8 @@ def extract_metadata_and_cover(audio_path: Path, cover_out_dir: Path) -> Dict[st
     return {
         "title": title.strip() or audio_path.stem,
         "artist": artist.strip() or "Unknown Artist",
+        "album": album,
+        "year": year,
         "language": language,
         "coverPath": cover_path,
     }

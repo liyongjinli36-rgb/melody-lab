@@ -32,6 +32,7 @@ export const AiAssistantPanel: React.FC<Props> = ({
         trackBId: tracks.B?.trackId,
         task,
         targetLanguage: lang,
+        audienceMode: 'general',
         customPrompt: prompt.trim() || undefined,
       });
       setResult(res);

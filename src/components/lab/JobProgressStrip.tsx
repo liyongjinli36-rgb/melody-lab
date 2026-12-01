@@ -192,7 +192,7 @@ export const JobProgressStrip: React.FC<Props> = ({ job, tracks, onCancel, onRet
                     <span className="text-[#6B7280] mr-1">KEY</span>
                     <span className="text-[#F2F1EE]">{feat.key}</span>
                     <span className="text-[10px] text-[#6B7280] ml-1">
-                      ({Math.round(feat.keyConfidence * 100)}%)
+                      ({Math.round(feat.keyProfileCorrelation * 100)}%)
                     </span>
                   </div>
                 </div>

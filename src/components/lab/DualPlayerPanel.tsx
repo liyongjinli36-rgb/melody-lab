@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
-import { Play, Pause, ArrowLeftRight, Repeat } from 'lucide-react';
-import { AnalysisJob, TrackSlot, UploadedTrack } from '@/types/lab';
+import { Play, Pause, ArrowLeftRight, Repeat, Plus, Link2 } from 'lucide-react';
+import { AlignmentResult, TrackSlot, UploadedTrack } from '@/types/lab';
+import { api } from '@/api/client';
 import { useAudio } from '@/audio/AudioContext';
 import { useI18n } from '@/i18n/I18nContext';
 import { WaveformCanvas } from '@/components/viz/WaveformCanvas';
 
 interface Props {
   tracks: Partial<Record<TrackSlot, UploadedTrack>>;
-  job?: AnalysisJob | null;
+  alignment?: AlignmentResult | null;
+  onAlignmentUpdated?: (al: AlignmentResult) => void;
 }
 
 const COLORS: Record<TrackSlot, string> = {
@@ -16,18 +18,72 @@ const COLORS: Record<TrackSlot, string> = {
   C: '#5AA382',
 };
 
-export const DualPlayerPanel: React.FC<Props> = ({ tracks, job }) => {
+function fmtTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+function mapTimeAtoB(tA: number, timeMap: { tA: number; tB: number }[]): number | null {
+  if (!timeMap || timeMap.length === 0) return null;
+  if (tA <= timeMap[0].tA) return timeMap[0].tB;
+  if (tA >= timeMap[timeMap.length - 1].tA) return timeMap[timeMap.length - 1].tB;
+  for (let i = 0; i < timeMap.length - 1; i++) {
+    const p0 = timeMap[i];
+    const p1 = timeMap[i + 1];
+    if (tA >= p0.tA && tA <= p1.tA) {
+      const span = Math.max(0.001, p1.tA - p0.tA);
+      return p0.tB + ((tA - p0.tA) / span) * (p1.tB - p0.tB);
+    }
+  }
+  return null;
+}
+
+function mapTimeBtoA(tB: number, timeMap: { tA: number; tB: number }[]): number | null {
+  if (!timeMap || timeMap.length === 0) return null;
+  if (tB <= timeMap[0].tB) return timeMap[0].tA;
+  if (tB >= timeMap[timeMap.length - 1].tB) return timeMap[timeMap.length - 1].tA;
+  for (let i = 0; i < timeMap.length - 1; i++) {
+    const p0 = timeMap[i];
+    const p1 = timeMap[i + 1];
+    if (tB >= p0.tB && tB <= p1.tB) {
+      const span = Math.max(0.001, p1.tB - p0.tB);
+      return p0.tA + ((tB - p0.tB) / span) * (p1.tA - p0.tA);
+    }
+  }
+  return null;
+}
+
+export const DualPlayerPanel: React.FC<Props> = ({ tracks, alignment, onAlignmentUpdated }) => {
   const { engine, state } = useAudio();
   const { lang } = useI18n();
-  const [anchorSlot, setAnchorSlot] = useState<'A' | 'B'>('A');
+  const [anchorFormOpen, setAnchorFormOpen] = useState(false);
+  const [manStartA, setManStartA] = useState(60);
+  const [manEndA, setManEndA] = useState(76);
+  const [manStartB, setManStartB] = useState(60);
+  const [manEndB, setManEndB] = useState(76);
 
   const activeSlots = (['A', 'B', 'C'] as TrackSlot[]).filter((s) => Boolean(tracks[s]));
   if (activeSlots.length === 0) return null;
 
-  const anchorTrack = tracks[anchorSlot] ?? tracks.A;
-  const anchorSections = anchorTrack
-    ? job?.results.tracks[anchorTrack.trackId]?.features?.sections ?? []
-    : [];
+  const trkA = tracks.A;
+  const trkB = tracks.B;
+  const timeMap = alignment?.timeMap ?? [];
+  const phrases = alignment?.phraseWindows ?? [];
+
+  const isPlayingA = trkA && state.mode === 'url' && state.customTrackId === trkA.trackId;
+  const isPlayingB = trkB && state.mode === 'url' && state.customTrackId === trkB.trackId;
+
+  // Compute mirrored synchronized cursor position across aligned timeMap
+  const syncedCursorA = isPlayingA
+    ? state.currentTime
+    : isPlayingB && timeMap.length > 0
+      ? mapTimeBtoA(state.currentTime, timeMap) ?? state.currentTime
+      : 0;
+  const syncedCursorB = isPlayingB
+    ? state.currentTime
+    : isPlayingA && timeMap.length > 0
+      ? mapTimeAtoB(state.currentTime, timeMap) ?? state.currentTime
+      : 0;
 
   const toggleSlotPlay = (slot: TrackSlot) => {
     const trk = tracks[slot];
@@ -45,48 +101,104 @@ export const DualPlayerPanel: React.FC<Props> = ({ tracks, job }) => {
     }
   };
 
-  const handleABToggle = () => {
-    if (!tracks.A || !tracks.B) return;
-    const isCurrentlyA = state.customTrackId === tracks.A.trackId;
-    const nextSlot: TrackSlot = isCurrentlyA ? 'B' : 'A';
-    const nextTrack = tracks[nextSlot]!;
-    const offset = Math.min(state.currentTime, Math.max(0, nextTrack.durationSec - 0.5));
-    void engine.playUrl(`/api/tracks/${nextTrack.trackId}/audio/working`, {
-      label: `${nextSlot}: ${nextTrack.title}`,
-      color: COLORS[nextSlot],
-      trackId: nextTrack.trackId,
-      startSec: offset,
+  // True music-aligned A/B switch (uses timeMap instead of raw identical seconds)
+  const handleAlignedABToggle = () => {
+    if (!trkA || !trkB) return;
+    const currentlyA = state.customTrackId === trkA.trackId;
+    if (currentlyA) {
+      const targetB = (timeMap.length > 0 ? mapTimeAtoB(state.currentTime, timeMap) : null) ?? state.currentTime;
+      const clamped = Math.min(Math.max(0, targetB), Math.max(0, trkB.durationSec - 0.5));
+      void engine.playUrl(`/api/tracks/${trkB.trackId}/audio/working`, {
+        label: `B: ${trkB.title}`,
+        color: COLORS.B,
+        trackId: trkB.trackId,
+        startSec: clamped,
+      });
+    } else {
+      const targetA = (timeMap.length > 0 ? mapTimeBtoA(state.currentTime, timeMap) : null) ?? state.currentTime;
+      const clamped = Math.min(Math.max(0, targetA), Math.max(0, trkA.durationSec - 0.5));
+      void engine.playUrl(`/api/tracks/${trkA.trackId}/audio/working`, {
+        label: `A: ${trkA.title}`,
+        color: COLORS.A,
+        trackId: trkA.trackId,
+        startSec: clamped,
+      });
+    }
+  };
+
+  const handleSaveManualAnchor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trkA || !trkB) return;
+    const updated = await api.addManualAnchor({
+      trackAId: trkA.trackId,
+      trackBId: trkB.trackId,
+      startA: manStartA,
+      endA: manEndA,
+      startB: manStartB,
+      endB: manEndB,
+      label: `Manual ${fmtTime(manStartA)}↔${fmtTime(manStartB)}`,
     });
+    onAlignmentUpdated?.(updated);
+    setAnchorFormOpen(false);
   };
 
   return (
     <section className="studio-surface p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs font-medium text-[#9CA3AF]">
-          {lang === 'zh' ? '双轨真实原声波形对照播放器' : 'Dual-Track Real PCM Waveform Player'}
+        <div className="flex items-center gap-2 text-xs text-[#9CA3AF]">
+          <Link2 className="w-3.5 h-3.5 text-[#C8A977]" />
+          <span>
+            {alignment && alignment.matchedSegments.length > 0
+              ? lang === 'zh'
+                ? `双时间轴已对齐（最佳移调 ${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} 半音 · 覆盖 ${Math.round(alignment.coverageA * 100)}%）`
+                : `Aligned Dual Timelines (${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} st · ${Math.round(alignment.coverageA * 100)}% coverage)`
+              : lang === 'zh'
+                ? '双歌曲真实波形对照播放器'
+                : 'Dual-Track Real PCM Waveform Player'}
+          </span>
         </div>
-        {tracks.A && tracks.B && (
-          <button
-            type="button"
-            onClick={handleABToggle}
-            className="px-3 py-1 rounded-md bg-[#1D2128] hover:bg-[#232830] border border-white/10 text-xs text-[#F2F1EE] flex items-center gap-1.5 transition-colors"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5 text-[#C8A977]" />
-            <span>{lang === 'zh' ? '同位置 A/B 切换试听' : 'A / B Switch at Cursor'}</span>
-          </button>
-        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {state.loopRange && (
+            <button
+              type="button"
+              onClick={() => engine.toggleLoop(null)}
+              className="px-2.5 py-1 rounded-md text-xs text-[#C8A977] bg-[#C8A977]/10 flex items-center gap-1"
+            >
+              <Repeat className="w-3 h-3" />
+              <span>{lang === 'zh' ? '取消循环' : 'Clear Loop'}</span>
+            </button>
+          )}
+          {trkA && trkB && (
+            <button
+              type="button"
+              onClick={handleAlignedABToggle}
+              className="px-3 py-1 rounded-md bg-[#1D2128] hover:bg-[#232830] border border-white/10 text-xs text-[#F2F1EE] flex items-center gap-1.5"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-[#C8A977]" />
+              <span>
+                {timeMap.length > 0
+                  ? lang === 'zh'
+                    ? '按音乐对应乐句 A/B 切换'
+                    : 'Aligned A / B Switch'
+                  : lang === 'zh'
+                    ? 'A / B 切换试听'
+                    : 'A / B Switch'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
+      {/* Waveforms with Dual Aligned Cursors */}
       <div className="space-y-3">
         {activeSlots.map((slot) => {
           const trk = tracks[slot]!;
           const isThis = state.mode === 'url' && state.customTrackId === trk.trackId;
           const isPlayingThis = isThis && state.isPlaying;
-          const progress = isThis && trk.durationSec > 0 ? state.currentTime / trk.durationSec : 0;
-          const sections = job?.results.tracks[trk.trackId]?.features?.sections ?? [];
-          const markersNorm = sections
-            .slice(1)
-            .map((s) => s.startSec / Math.max(1, trk.durationSec));
+          const displayTime =
+            slot === 'A' ? syncedCursorA : slot === 'B' ? syncedCursorB : isThis ? state.currentTime : 0;
+          const progress = trk.durationSec > 0 ? Math.min(1, displayTime / trk.durationSec) : 0;
 
           return (
             <div key={trk.trackId} className="studio-inset p-3.5 flex flex-col sm:flex-row sm:items-center gap-3.5">
@@ -94,7 +206,7 @@ export const DualPlayerPanel: React.FC<Props> = ({ tracks, job }) => {
                 <button
                   type="button"
                   onClick={() => toggleSlotPlay(slot)}
-                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-[#0E1013] transition-transform active:scale-95"
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-[#0E1013]"
                   style={{ backgroundColor: COLORS[slot] }}
                 >
                   {isPlayingThis ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
@@ -112,124 +224,124 @@ export const DualPlayerPanel: React.FC<Props> = ({ tracks, job }) => {
                   peaks={trk.waveformPeaks}
                   progress={progress}
                   color={COLORS[slot]}
-                  height={46}
-                  markersNorm={markersNorm}
+                  height={44}
                   onSeekRatio={(ratio) => {
                     const sec = ratio * trk.durationSec;
-                    if (isThis) {
-                      engine.seek(sec);
-                    } else {
-                      void engine.playUrl(`/api/tracks/${trk.trackId}/audio/working`, {
-                        label: `${slot}: ${trk.title}`,
-                        color: COLORS[slot],
-                        trackId: trk.trackId,
-                        startSec: sec,
-                      });
-                    }
+                    void engine.playUrl(`/api/tracks/${trk.trackId}/audio/working`, {
+                      label: `${slot}: ${trk.title}`,
+                      color: COLORS[slot],
+                      trackId: trk.trackId,
+                      startSec: sec,
+                    });
                   }}
                 />
               </div>
 
-              <div className="font-mono-tabular text-[11px] text-[#6B7280] sm:w-16 text-right shrink-0">
-                {trk.durationSec.toFixed(1)}s
+              <div className="font-mono-tabular text-[11px] text-[#9CA3AF] sm:w-20 text-right shrink-0">
+                {fmtTime(displayTime)} / {fmtTime(trk.durationSec)}
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* Structural Segment Anchors (matching Case Study phrase jump bar) */}
-      {anchorTrack && anchorSections.length > 0 && (
+      {/* Matched Corresponding Phrase Anchors */}
+      {trkA && trkB && alignment && (
         <div className="pt-3 hairline-t space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs text-[#9CA3AF]">
-              <span>
-                {lang === 'zh'
-                  ? '实测曲式段落定位（点击跳转或循环该段落）'
-                  : 'Detected Structural Segments (Click to Jump or Loop)'}
-              </span>
-              {tracks.A && tracks.B && (
-                <div className="flex bg-[#0E1013] p-0.5 rounded text-[11px]">
-                  {(['A', 'B'] as const).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setAnchorSlot(s)}
-                      className={`px-2 py-0.5 rounded ${
-                        anchorSlot === s ? 'bg-[#232830] text-[#F2F1EE]' : 'text-[#6B7280]'
-                      }`}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <span className="text-xs text-[#9CA3AF]">
+              {phrases.length > 0
+                ? lang === 'zh'
+                  ? `自动对齐的对应乐句（共 ${phrases.length} 段，点击可直接对比两首歌曲的同一段旋律）`
+                  : `Aligned Corresponding Phrases (${phrases.length} windows · audition equivalent moments in A & B)`
+                : lang === 'zh'
+                  ? '未检测到高置信度的自动对齐乐句（两首歌可能不相关，或可手动添加对齐锚点）'
+                  : 'No high-confidence matched phrases found (tracks may be unrelated, or add a manual anchor)'}
+            </span>
 
-            {state.loopRange && (
-              <button
-                type="button"
-                onClick={() => engine.toggleLoop(null)}
-                className="text-[11px] text-[#C8A977] flex items-center gap-1"
-              >
-                <Repeat className="w-3 h-3" />
-                <span>{lang === 'zh' ? '清除段落循环' : 'Clear Segment Loop'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setAnchorFormOpen((v) => !v)}
+              className="text-[11px] text-[#C8A977] hover:underline flex items-center gap-1"
+            >
+              <Plus className="w-3 h-3" />
+              <span>{lang === 'zh' ? '手动校正/添加对齐锚点' : 'Add Manual Anchor'}</span>
+            </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-            {anchorSections.slice(0, 12).map((sec) => {
-              const active =
-                state.customTrackId === anchorTrack.trackId &&
-                state.currentTime >= sec.startSec &&
-                state.currentTime < sec.endSec;
-              return (
-                <div
-                  key={sec.index}
-                  className={`studio-inset p-2.5 space-y-1.5 ${
-                    active ? 'ring-1 ring-[#C8A977]' : ''
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] font-mono-tabular text-[#9CA3AF]">
-                    <span>{sec.label}</span>
-                    <span>{sec.startSec.toFixed(0)}–{sec.endSec.toFixed(0)}s</span>
+          {anchorFormOpen && (
+            <form onSubmit={handleSaveManualAnchor} className="studio-inset p-3 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs items-end">
+              <label className="space-y-1">
+                <span className="text-[#9CA3AF] text-[10px]">A Start (s)</span>
+                <input type="number" value={manStartA} onChange={(e) => setManStartA(Number(e.target.value))} className="w-full bg-[#15181D] border border-white/10 rounded px-2 py-1 text-[#F2F1EE]" />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#9CA3AF] text-[10px]">A End (s)</span>
+                <input type="number" value={manEndA} onChange={(e) => setManEndA(Number(e.target.value))} className="w-full bg-[#15181D] border border-white/10 rounded px-2 py-1 text-[#F2F1EE]" />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#9CA3AF] text-[10px]">B Start (s)</span>
+                <input type="number" value={manStartB} onChange={(e) => setManStartB(Number(e.target.value))} className="w-full bg-[#15181D] border border-white/10 rounded px-2 py-1 text-[#F2F1EE]" />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[#9CA3AF] text-[10px]">B End (s)</span>
+                <input type="number" value={manEndB} onChange={(e) => setManEndB(Number(e.target.value))} className="w-full bg-[#15181D] border border-white/10 rounded px-2 py-1 text-[#F2F1EE]" />
+              </label>
+              <button type="submit" className="py-1.5 px-3 rounded bg-[#C8A977] text-[#0E1013] font-medium">
+                {lang === 'zh' ? '保存锚点' : 'Save'}
+              </button>
+            </form>
+          )}
+
+          {phrases.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {phrases.slice(0, 8).map((ph) => (
+                <div key={ph.id} className="studio-inset p-2.5 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[#F2F1EE] font-medium">{ph.label}</span>
+                    <span className="font-mono-tabular text-[10px] text-[#5AA382]">
+                      {Math.round(ph.chromaScore * 100)}%
+                    </span>
+                  </div>
+                  <div className="font-mono-tabular text-[10px] text-[#9CA3AF]">
+                    A {fmtTime(ph.startA)}–{fmtTime(ph.endA)} ↔ B {fmtTime(ph.startB)}–{fmtTime(ph.endB)}
                   </div>
                   <div className="flex gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
-                        void engine.playUrl(`/api/tracks/${anchorTrack.trackId}/audio/working`, {
-                          label: `${anchorSlot}: ${anchorTrack.title}`,
-                          color: COLORS[anchorSlot],
-                          trackId: anchorTrack.trackId,
-                          startSec: sec.startSec,
+                        void engine.playUrl(`/api/tracks/${trkA.trackId}/audio/working`, {
+                          label: `A · ${ph.label}`,
+                          color: COLORS.A,
+                          trackId: trkA.trackId,
+                          startSec: ph.startA,
+                          loopRange: [ph.startA, ph.endA],
                         })
                       }
-                      className="flex-1 py-1 rounded bg-[#15181D] hover:bg-white/10 text-[10px] text-[#F2F1EE]"
+                      className="flex-1 py-1 rounded bg-[#5D93C4]/15 hover:bg-[#5D93C4]/25 text-[10px] text-[#F2F1EE]"
                     >
-                      {lang === 'zh' ? '跳转' : 'Jump'}
+                      Play A
                     </button>
                     <button
                       type="button"
                       onClick={() =>
-                        void engine.playUrl(`/api/tracks/${anchorTrack.trackId}/audio/working`, {
-                          label: `${anchorSlot}: ${anchorTrack.title} (${sec.label})`,
-                          color: COLORS[anchorSlot],
-                          trackId: anchorTrack.trackId,
-                          startSec: sec.startSec,
-                          loopRange: [sec.startSec, sec.endSec],
+                        void engine.playUrl(`/api/tracks/${trkB.trackId}/audio/working`, {
+                          label: `B · ${ph.label}`,
+                          color: COLORS.B,
+                          trackId: trkB.trackId,
+                          startSec: ph.startB,
+                          loopRange: [ph.startB, ph.endB],
                         })
                       }
-                      className="flex-1 py-1 rounded bg-[#15181D] hover:bg-white/10 text-[10px] text-[#C8A977]"
+                      className="flex-1 py-1 rounded bg-[#D4894A]/15 hover:bg-[#D4894A]/25 text-[10px] text-[#F2F1EE]"
                     >
-                      {lang === 'zh' ? '循环' : 'Loop'}
+                      Play B
                     </button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </section>

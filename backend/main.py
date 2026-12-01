@@ -17,16 +17,20 @@ from backend.config import (
     TRACKS_DIR,
     get_runtime_settings,
     save_local_deepseek_settings,
+    save_local_settings,
 )
 from backend.jobs import job_manager
 from backend.models import (
     AIInterpretRequest,
+    AlignmentAnchorRequest,
     AnalyzeRequest,
     DeepSeekSettingsRequest,
+    DiscoveryRequest,
     HarmonyOverrideRequest,
     LyricsUpdateRequest,
     MelodyOverrideRequest,
     RemixRequest,
+    SearchSettingsRequest,
     TrackMetadataUpdate,
 )
 from backend.services.ai_assistant import interpret_with_deepseek
@@ -38,6 +42,7 @@ from backend.services.audio_io import (
     resolve_ffmpeg_exe,
     transcode_to_working_wav,
 )
+from backend.services.discovery import run_discovery_for_tracks
 from backend.services.lyrics import (
     parse_lrc_or_txt,
     transcribe_external_asr,
@@ -74,6 +79,7 @@ def health() -> Dict[str, Any]:
         "computeDevice": detect_compute_device(),
         "deepseekConfigured": bool(cfg.get("DEEPSEEK_API_KEY", "").strip()),
         "deepseekModel": cfg.get("DEEPSEEK_MODEL", "deepseek-chat"),
+        "webSearchProvider": cfg.get("WEB_SEARCH_PROVIDER", "") if cfg.get("WEB_SEARCH_API_KEY", "").strip() else "none",
     }
 
 
@@ -85,6 +91,21 @@ def update_deepseek_settings(req: DeepSeekSettingsRequest) -> Dict[str, Any]:
         "configured": bool(cfg.get("DEEPSEEK_API_KEY", "").strip()),
         "model": cfg.get("DEEPSEEK_MODEL", "deepseek-chat"),
         "baseUrl": cfg.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
+    }
+
+
+@app.post("/api/settings/search")
+def update_search_settings(req: SearchSettingsRequest) -> Dict[str, Any]:
+    save_local_settings(
+        {
+            "WEB_SEARCH_PROVIDER": req.provider,
+            "WEB_SEARCH_API_KEY": req.apiKey,
+        }
+    )
+    cfg = get_runtime_settings()
+    return {
+        "provider": cfg.get("WEB_SEARCH_PROVIDER", "") if cfg.get("WEB_SEARCH_API_KEY", "").strip() else "none",
+        "configured": bool(cfg.get("WEB_SEARCH_API_KEY", "").strip()),
     }
 
 
@@ -129,13 +150,14 @@ async def upload_track(
             "format": ext.lstrip(".").upper(),
             "title": str(meta["title"]),
             "artist": str(meta["artist"]),
+            "album": str(meta.get("album", "")),
+            "year": str(meta.get("year", "")),
             "language": str(meta["language"]),
             "durationSec": duration_sec,
             "sampleRate": sr,
             "channels": channels,
             "hasCover": has_cover,
             "coverUrl": f"/api/tracks/{track_id}/cover" if has_cover else None,
-            "coverPalette": [],
             "waveformPeaks": peaks,
             "availableStems": ["original", "working"],
             "stemsStatus": "not_run",
@@ -151,9 +173,8 @@ async def upload_track(
 @app.get("/api/tracks")
 def list_workspace_tracks() -> Dict[str, Any]:
     """
-    Restores the latest uploaded track per slot (A, B, C) along with any cached
-    MIR analysis, saved lyrics, and pairwise comparisons so page refreshes or
-    navigation never lose uploaded user work.
+    Restores the latest uploaded track per slot (A, B, C) along with cached v3
+    MIR analysis, alignments, lyrics, discovery data, and comparisons.
     """
     slot_latest: Dict[str, tuple[float, Dict[str, Any]]] = {}
     if TRACKS_DIR.exists():
@@ -187,25 +208,37 @@ def list_workspace_tracks() -> Dict[str, Any]:
         if lyr:
             lyrics[tid] = lyr
 
+    alignments: Dict[str, Any] = {}
     comparisons: Dict[str, Any] = {}
-    ordered_ids = [tracks[s]["trackId"] for s in ("A", "B", "C") if s in tracks and tracks[s]["trackId"] in analyses]
+    ordered_slots = [s for s in ("A", "B", "C") if s in tracks and tracks[s]["trackId"] in analyses]
     pairs = []
-    if len(ordered_ids) >= 2:
-        pairs.append((ordered_ids[0], ordered_ids[1]))
-    if len(ordered_ids) >= 3:
-        pairs.extend([(ordered_ids[0], ordered_ids[2]), (ordered_ids[1], ordered_ids[2])])
-    for a_id, b_id in pairs:
-        if "melody" in analyses[a_id] and "melody" in analyses[b_id]:
-            comparisons[f"{a_id}__{b_id}"] = compute_pairwise_similarity(
-                analyses[a_id],
-                analyses[b_id],
-                lyrics_a=(lyrics.get(a_id) or {}).get("text", ""),
-                lyrics_b=(lyrics.get(b_id) or {}).get("text", ""),
+    if len(ordered_slots) >= 2:
+        pairs.append((tracks[ordered_slots[0]], tracks[ordered_slots[1]]))
+    if len(ordered_slots) >= 3:
+        pairs.extend(
+            [
+                (tracks[ordered_slots[0]], tracks[ordered_slots[2]]),
+                (tracks[ordered_slots[1]], tracks[ordered_slots[2]]),
+            ]
+        )
+
+    for rec_a, rec_b in pairs:
+        id_a, id_b = rec_a["trackId"], rec_b["trackId"]
+        pair_key = f"{id_a}__{id_b}"
+        al = job_manager.load_cached_alignment(rec_a["fileHash"], rec_b["fileHash"])
+        if al:
+            alignments[pair_key] = al
+        if "melody" in analyses[id_a] and "melody" in analyses[id_b]:
+            comparisons[pair_key] = compute_pairwise_similarity(
+                analyses[id_a],
+                analyses[id_b],
+                alignment=al,
             )
 
     return {
         "tracks": tracks,
         "analyses": analyses,
+        "alignments": alignments,
         "lyrics": lyrics,
         "comparisons": comparisons,
     }
@@ -228,12 +261,10 @@ def update_track_metadata(track_id: str, patch: TrackMetadataUpdate) -> Dict[str
         rec = job_manager.load_track_record(track_id)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Track not found")
-    if patch.title is not None:
-        rec["title"] = patch.title.strip() or rec["title"]
-    if patch.artist is not None:
-        rec["artist"] = patch.artist.strip() or rec["artist"]
-    if patch.language is not None:
-        rec["language"] = patch.language.strip() or rec["language"]
+    for field in ("title", "artist", "language", "album", "year"):
+        val = getattr(patch, field)
+        if val is not None:
+            rec[field] = val.strip() or rec.get(field, "")
     job_manager.save_track_record(track_id, rec)
     return rec
 
@@ -329,6 +360,35 @@ def run_stems_for_track(track_id: str) -> Dict[str, Any]:
     return {"track": rec, "result": res}
 
 
+@app.post("/api/alignment/anchors")
+def add_manual_alignment_anchor(req: AlignmentAnchorRequest) -> Dict[str, Any]:
+    try:
+        rec_a = job_manager.load_track_record(req.trackAId)
+        rec_b = job_manager.load_track_record(req.trackBId)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Track not found")
+
+    al = job_manager.load_cached_alignment(rec_a["fileHash"], rec_b["fileHash"])
+    if not al:
+        raise HTTPException(status_code=400, detail="Run analysis before adding manual alignment anchors.")
+
+    new_seg = {
+        "id": f"manual_{uuid.uuid4().hex[:6]}",
+        "label": req.label or "Manual Anchor",
+        "startA": round(req.startA, 2),
+        "endA": round(req.endA, 2),
+        "startB": round(req.startB, 2),
+        "endB": round(req.endB, 2),
+        "durationA": round(max(0.5, req.endA - req.startA), 2),
+        "durationB": round(max(0.5, req.endB - req.startB), 2),
+        "chromaScore": 1.0,
+        "manual": True,
+    }
+    al["phraseWindows"] = [new_seg, *al.get("phraseWindows", [])]
+    job_manager.save_cached_alignment(rec_a["fileHash"], rec_b["fileHash"], al)
+    return al
+
+
 @app.put("/api/tracks/{track_id}/melody")
 def override_melody_notes(track_id: str, req: MelodyOverrideRequest) -> Dict[str, Any]:
     try:
@@ -404,19 +464,21 @@ def update_or_transcribe_lyrics(track_id: str, req: LyricsUpdateRequest) -> Dict
     return res
 
 
-@app.post("/api/tracks/compare-lyrics")
-def recompute_similarity_with_lyrics(req: AnalyzeRequest) -> Dict[str, Any]:
-    if len(req.trackIds) < 2:
-        raise HTTPException(status_code=400, detail="Need at least two tracks.")
-    a_rec = job_manager.load_track_record(req.trackIds[0])
-    b_rec = job_manager.load_track_record(req.trackIds[1])
-    a_an = job_manager.load_cached_track_analysis(a_rec["fileHash"])
-    b_an = job_manager.load_cached_track_analysis(b_rec["fileHash"])
-    if not a_an or not b_an:
-        raise HTTPException(status_code=400, detail="Run audio analysis first.")
-    lyr_a = (job_manager.load_track_lyrics(req.trackIds[0]) or {}).get("text", "")
-    lyr_b = (job_manager.load_track_lyrics(req.trackIds[1]) or {}).get("text", "")
-    return compute_pairwise_similarity(a_an, b_an, lyr_a, lyr_b)
+@app.post("/api/discovery/search")
+def discover_history_and_literature(req: DiscoveryRequest) -> Dict[str, Any]:
+    try:
+        rec_a = job_manager.load_track_record(req.trackAId)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Track A not found")
+
+    rec_b = None
+    if req.trackBId:
+        try:
+            rec_b = job_manager.load_track_record(req.trackBId)
+        except FileNotFoundError:
+            pass
+
+    return run_discovery_for_tracks(rec_a, rec_b, force_refresh=req.forceRefresh)
 
 
 @app.post("/api/ai/interpret")
@@ -425,11 +487,14 @@ def ai_interpret(req: AIInterpretRequest) -> Dict[str, Any]:
         a_rec = job_manager.load_track_record(req.trackAId)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Track A not found")
+
     a_an = job_manager.load_cached_track_analysis(a_rec["fileHash"]) or {}
     lyr_a = (job_manager.load_track_lyrics(req.trackAId) or {}).get("text")
 
+    b_rec = None
     b_summary = None
     lyr_b = None
+    al = None
     sim = None
     if req.trackBId:
         try:
@@ -440,13 +505,15 @@ def ai_interpret(req: AIInterpretRequest) -> Dict[str, Any]:
                 "title": b_rec["title"],
                 "artist": b_rec["artist"],
                 "language": b_rec["language"],
-                "features": {k: v for k, v in b_an.get("features", {}).items() if k not in ("beatTimestamps", "mfccMean", "tempogramVector")},
+                "bpm": b_an.get("features", {}).get("bpm"),
+                "key": b_an.get("features", {}).get("key"),
                 "melodyQuality": b_an.get("melody", {}).get("quality"),
                 "pitchRange": b_an.get("melody", {}).get("pitchRange"),
                 "chordPreview": [c["roman"] for c in b_an.get("harmony", {}).get("chords", [])[:16]],
             }
+            al = job_manager.load_cached_alignment(a_rec["fileHash"], b_rec["fileHash"])
             if a_an and b_an:
-                sim = compute_pairwise_similarity(a_an, b_an, lyr_a, lyr_b)
+                sim = compute_pairwise_similarity(a_an, b_an, alignment=al)
         except FileNotFoundError:
             pass
 
@@ -454,20 +521,55 @@ def ai_interpret(req: AIInterpretRequest) -> Dict[str, Any]:
         "title": a_rec["title"],
         "artist": a_rec["artist"],
         "language": a_rec["language"],
-        "features": {k: v for k, v in a_an.get("features", {}).items() if k not in ("beatTimestamps", "mfccMean", "tempogramVector")},
+        "bpm": a_an.get("features", {}).get("bpm"),
+        "key": a_an.get("features", {}).get("key"),
         "melodyQuality": a_an.get("melody", {}).get("quality"),
         "pitchRange": a_an.get("melody", {}).get("pitchRange"),
         "chordPreview": [c["roman"] for c in a_an.get("harmony", {}).get("chords", [])[:16]],
     }
 
+    # Load cached discovery (or fetch MusicBrainz/OpenAlex/Crossref) for grounded RAG
+    discovery_data = None
+    try:
+        discovery_data = run_discovery_for_tracks(a_rec, b_rec, force_refresh=False)
+    except Exception:
+        pass
+
     return interpret_with_deepseek(
         task=req.task,
         target_language=req.targetLanguage,
+        audience_mode=req.audienceMode,
         track_a_summary=a_summary,
         track_b_summary=b_summary,
+        alignment_summary={
+            "bestShiftSemitones": al.get("bestShiftSemitones"),
+            "coverageA": al.get("coverageA"),
+            "coverageB": al.get("coverageB"),
+            "alignmentQuality": al.get("alignmentQuality"),
+            "phraseWindows": (al.get("phraseWindows") or [])[:6],
+        }
+        if al
+        else None,
         similarity_summary=sim,
         lyrics_a=lyr_a,
         lyrics_b=lyr_b,
+        discovery_summary={
+            "musicbrainz": discovery_data.get("musicbrainz"),
+            "academicPapers": [
+                {
+                    "title": p["title"],
+                    "authors": p["authors"],
+                    "year": p["year"],
+                    "doi": p["doi"],
+                    "url": p["url"],
+                    "abstract": p.get("abstract", "")[:240],
+                }
+                for p in (discovery_data.get("academicPapers") or [])[:5]
+            ],
+            "webResults": (discovery_data.get("webSearch") or {}).get("results", [])[:4],
+        }
+        if discovery_data
+        else None,
         custom_prompt=req.customPrompt,
     )
 
@@ -487,25 +589,45 @@ def render_remix(req: RemixRequest) -> Dict[str, Any]:
 
     v_stem = TRACKS_DIR / req.vocalTrackId / "stems" / "vocals.wav"
     i_stem = TRACKS_DIR / req.instrumentalTrackId / "stems" / "instrumental.wav"
-    used_stems = v_stem.exists() and i_stem.exists()
+    has_real_stems = v_stem.exists() and i_stem.exists()
 
-    v_audio = v_stem if v_stem.exists() else (TRACKS_DIR / req.vocalTrackId / "working.wav")
-    i_audio = i_stem if i_stem.exists() else (TRACKS_DIR / req.instrumentalTrackId / "working.wav")
+    # Check alignment for semitone shift & local chord compatibility
+    al = job_manager.load_cached_alignment(v_rec["fileHash"], i_rec["fileHash"])
+    shift_override = req.semitoneShiftOverride
+    aligned_chords = None
+    if al:
+        # alignment shift aligns second track to first; here instrumental -> vocal
+        if shift_override is None:
+            shift_override = int(al.get("bestShiftSemitones", 0))
+        sim = compute_pairwise_similarity(v_an, i_an, alignment=al)
+        aligned_chords = sim.get("alignedChords")
+    else:
+        al_rev = job_manager.load_cached_alignment(i_rec["fileHash"], v_rec["fileHash"])
+        if al_rev:
+            if shift_override is None:
+                shift_override = -int(al_rev.get("bestShiftSemitones", 0))
+            sim = compute_pairwise_similarity(i_an, v_an, alignment=al_rev)
+            aligned_chords = sim.get("alignedChords")
 
-    mix_id = f"mix_{req.vocalTrackId}_{req.instrumentalTrackId}_{int(req.startSec)}.wav"
+    mix_id = f"mix_{req.vocalTrackId}_{req.instrumentalTrackId}_{int(req.vocalStartSec)}_{int(req.instStartSec or req.vocalStartSec)}.wav"
     out_wav = REMIX_DIR / mix_id
 
     res = render_experimental_remix(
-        vocal_audio_path=v_audio,
-        inst_audio_path=i_audio,
+        vocal_audio_path=v_stem,
+        inst_audio_path=i_stem,
+        has_real_stems=has_real_stems,
         vocal_features=v_an["features"],
         inst_features=i_an["features"],
         out_wav=out_wav,
-        start_sec=req.startSec,
+        vocal_start_sec=req.vocalStartSec,
+        vocal_end_sec=req.vocalEndSec,
+        inst_start_sec=req.instStartSec,
+        inst_end_sec=req.instEndSec,
         duration_sec=req.durationSec,
+        semitone_shift_override=shift_override,
+        aligned_chords=aligned_chords,
         force_incompatible=req.forceIncompatible,
     )
-    res["usedSeparatedStems"] = used_stems
     if res["status"] == "ready":
         res["audioUrl"] = f"/api/remix/audio/{mix_id}"
     return res
@@ -528,7 +650,6 @@ def cleanup_storage() -> Dict[str, Any]:
     return {"cleaned": True}
 
 
-# Serve built frontend bundle when running directly on port 8000
 _DIST_DIR = Path(__file__).resolve().parents[1] / "dist"
 
 

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import threading
 import time
@@ -11,6 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from backend.config import ANALYSIS_VERSION, CACHE_DIR, TRACKS_DIR
+from backend.services.alignment import align_audio_tracks
 from backend.services.features import extract_basic_features
 from backend.services.harmony import analyze_harmony
 from backend.services.melody import extract_melody, write_standard_midi
@@ -32,6 +32,9 @@ class JobManager:
 
     def _track_cache_path(self, file_hash: str) -> Path:
         return CACHE_DIR / f"track_{file_hash}_{ANALYSIS_VERSION}.json"
+
+    def _pair_align_cache_path(self, hash_a: str, hash_b: str) -> Path:
+        return CACHE_DIR / f"align_{hash_a}_{hash_b}_{ANALYSIS_VERSION}.json"
 
     def load_track_record(self, track_id: str) -> Dict[str, Any]:
         meta_path = TRACKS_DIR / track_id / "meta.json"
@@ -59,6 +62,16 @@ class JobManager:
         p = self._track_cache_path(file_hash)
         p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    def load_cached_alignment(self, hash_a: str, hash_b: str) -> Optional[Dict[str, Any]]:
+        p = self._pair_align_cache_path(hash_a, hash_b)
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+        return None
+
+    def save_cached_alignment(self, hash_a: str, hash_b: str, payload: Dict[str, Any]) -> None:
+        p = self._pair_align_cache_path(hash_a, hash_b)
+        p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def get_job(self, job_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
             job = self._jobs.get(job_id)
@@ -83,7 +96,7 @@ class JobManager:
                 job["updatedAt"] = _now_iso()
             return True
 
-    def start_analysis(self, track_ids: List[str], force_recompute: bool = False, run_stems: bool = False) -> Dict[str, Any]:
+    def start_analysis(self, track_ids: List[str], force_recompute: bool = False, run_stems: bool = True) -> Dict[str, Any]:
         if len(track_ids) < 2:
             raise ValueError("At least two tracks (Track A and Track B) are required for comparison.")
 
@@ -93,11 +106,12 @@ class JobManager:
 
         stages = [
             {"id": "audio_read", "label": "Audio Validation & Reading", "status": "pending"},
-            {"id": "basic_features", "label": "Basic MIR Features (BPM / Key / Chroma / MFCC)", "status": "pending"},
             {"id": "stems", "label": "Demucs Source Separation", "status": "pending" if run_stems else "skipped"},
-            {"id": "melody", "label": "Melody F0 & MIDI Extraction", "status": "pending"},
-            {"id": "harmony", "label": "Harmonic & Chord Progression Analysis", "status": "pending"},
-            {"id": "similarity", "label": "Cross-Track Quantitative Similarity", "status": "pending"},
+            {"id": "basic_features", "label": "Tempo, Key & Energy Features", "status": "pending"},
+            {"id": "alignment", "label": "12-Transposition Music Alignment", "status": "pending"},
+            {"id": "melody", "label": "Vocal Melody F0 & MIDI", "status": "pending"},
+            {"id": "harmony", "label": "Beat-Aligned Chord & Roman Analysis", "status": "pending"},
+            {"id": "similarity", "label": "Musicological Correspondence Metrics", "status": "pending"},
         ]
 
         job_state: Dict[str, Any] = {
@@ -106,7 +120,7 @@ class JobManager:
             "status": "queued",
             "progress": 0.0,
             "currentStage": "audio_read",
-            "detail": "Preparing audio pipeline...",
+            "detail": "Preparing analysis pipeline...",
             "elapsedSec": 0.0,
             "etaSec": None,
             "speedX": None,
@@ -118,6 +132,7 @@ class JobManager:
             "stages": stages,
             "results": {
                 "tracks": {},
+                "alignments": {},
                 "comparisons": {},
             },
         }
@@ -178,39 +193,12 @@ class JobManager:
             total_audio_sec = sum(float(r.get("durationSec", 60.0)) for r in records)
             if cancel_ev.is_set():
                 return
-            self._update_progress(job_id, stage_id="audio_read", stage_status="done", progress=6.0)
+            self._update_progress(job_id, stage_id="audio_read", stage_status="done", progress=5.0)
 
-            track_analyses: Dict[str, Dict[str, Any]] = {}
-            all_cached = True
-
-            # Stage: Basic Features (6% -> 18%)
-            self._update_progress(job_id, stage_id="basic_features", stage_status="running", progress=8.0, detail="Extracting BPM, key, spectral & structure features...")
-            n_tracks = len(records)
-            for idx, rec in enumerate(records):
-                if cancel_ev.is_set():
-                    return
-                tid = rec["trackId"]
-                self._update_progress(
-                    job_id,
-                    progress=8.0 + (idx / n_tracks) * 10.0,
-                    detail=f"Analyzing Track {rec.get('slot', idx+1)} ({rec['title']}) · BPM / Key / Chroma...",
-                )
-                cached = None if force_recompute else self.load_cached_track_analysis(rec["fileHash"])
-                if cached:
-                    track_analyses[tid] = cached
-                else:
-                    all_cached = False
-                    working_wav = TRACKS_DIR / tid / "working.wav"
-                    feats = extract_basic_features(working_wav)
-                    track_analyses[tid] = {"features": feats}
-                with self._lock:
-                    self._jobs[job_id]["results"]["tracks"][tid] = dict(track_analyses[tid])
-            self._update_progress(job_id, stage_id="basic_features", stage_status="done", progress=18.0)
-
-            # Stage: Optional Demucs Stems (18% -> 76%) with real chunk-by-chunk ETA
+            # Stage: Optional Demucs Stems FIRST so Features, Alignment, Melody, Harmony all benefit from isolated vocals & instrumental!
             if run_stems:
-                self._update_progress(job_id, stage_id="stems", stage_status="running", progress=18.5, detail="Initializing Demucs (htdemucs) model...")
-                stems_span = 57.5  # 18% -> 75.5%
+                self._update_progress(job_id, stage_id="stems", stage_status="running", progress=6.0, detail="Initializing Demucs (htdemucs)...")
+                stems_span = 52.0  # 6% -> 58%
                 durations = [float(r.get("durationSec", 60.0)) for r in records]
                 sum_dur = max(1.0, sum(durations))
                 cum_dur_before = 0.0
@@ -233,10 +221,9 @@ class JobManager:
                         dev: str,
                     ) -> None:
                         overall_stem_frac = (cum_dur_before + frac * track_dur) / sum_dur
-                        pct = 18.0 + overall_stem_frac * stems_span
+                        pct = 6.0 + overall_stem_frac * stems_span
                         rem_audio = max(0.0, (tot_sec - proc_sec) + remaining_other_dur)
-                        # Remaining stems time + ~0.04x audio length for pYIN/harmony
-                        est_eta = (rem_audio / max(0.25, speed_x)) + (total_audio_sec * 0.035)
+                        est_eta = (rem_audio / max(0.25, speed_x)) + (total_audio_sec * 0.04)
                         p_mm, p_ss = divmod(int(proc_sec), 60)
                         t_mm, t_ss = divmod(int(tot_sec), 60)
                         self._update_progress(
@@ -267,34 +254,97 @@ class JobManager:
                     self.save_track_record(tid, rec)
                     cum_dur_before += track_dur
 
-                self._update_progress(job_id, stage_id="stems", stage_status="done", progress=76.0)
+                self._update_progress(job_id, stage_id="stems", stage_status="done", progress=58.0)
 
-            melody_start = 76.0 if run_stems else 22.0
-            harmony_start = 88.0 if run_stems else 60.0
+            base_pct = 58.0 if run_stems else 10.0
+            track_analyses: Dict[str, Dict[str, Any]] = {}
+            all_cached = True
+            n_tracks = len(records)
 
-            # Stage: Melody Extraction + MIDI file generation
+            # Stage: Basic Features
             self._update_progress(
                 job_id,
-                stage_id="melody",
+                stage_id="basic_features",
                 stage_status="running",
-                progress=melody_start,
-                detail="Extracting pYIN F0 melody contour & MIDI notes...",
+                progress=base_pct + 2.0,
+                detail="Extracting canonical BPM, key profile & vocal/instrumental energy balance...",
             )
             for idx, rec in enumerate(records):
                 if cancel_ev.is_set():
                     return
                 tid = rec["trackId"]
                 t_dir = TRACKS_DIR / tid
-                vocals_wav = t_dir / "stems" / "vocals.wav"
-                use_vocal = vocals_wav.exists()
-                # Re-extract melody cleanly if vocal stem became available or uncached
-                if "melody" not in track_analyses[tid] or force_recompute or (use_vocal and track_analyses[tid].get("melody", {}).get("sourceStem") != "vocals"):
-                    self._update_progress(
-                        job_id,
-                        progress=melody_start + (idx / n_tracks) * (harmony_start - melody_start),
-                        detail=f"Extracting melody F0 · Track {rec.get('slot', idx+1)}《{rec['title']}》 ({'Vocal stem' if use_vocal else 'Mix'})...",
+                vox_p = t_dir / "stems" / "vocals.wav"
+                inst_p = t_dir / "stems" / "instrumental.wav"
+                cached = None if force_recompute else self.load_cached_track_analysis(rec["fileHash"])
+                # Recompute if Demucs stems became newly available since cache was written
+                if cached and (not vox_p.exists() or cached.get("melody", {}).get("sourceStem") == "vocals"):
+                    track_analyses[tid] = cached
+                else:
+                    all_cached = False
+                    feats = extract_basic_features(
+                        t_dir / "working.wav",
+                        vocal_wav=vox_p if vox_p.exists() else None,
+                        inst_wav=inst_p if inst_p.exists() else None,
                     )
-                    src_wav = vocals_wav if use_vocal else (t_dir / "working.wav")
+                    track_analyses[tid] = {"features": feats}
+                with self._lock:
+                    self._jobs[job_id]["results"]["tracks"][tid] = dict(track_analyses[tid])
+            self._update_progress(job_id, stage_id="basic_features", stage_status="done", progress=base_pct + 10.0)
+
+            # Stage: 12-Transposition Music Alignment
+            self._update_progress(
+                job_id,
+                stage_id="alignment",
+                stage_status="running",
+                progress=base_pct + 12.0,
+                detail="Searching 12 chromatic transpositions & DTW phrase alignment...",
+            )
+            pairs = [(records[0], records[1])]
+            if len(records) >= 3:
+                pairs.extend([(records[0], records[2]), (records[1], records[2])])
+
+            alignments: Dict[str, Any] = {}
+            for rec_a, rec_b in pairs:
+                if cancel_ev.is_set():
+                    return
+                id_a, id_b = rec_a["trackId"], rec_b["trackId"]
+                pair_key = f"{id_a}__{id_b}"
+                cached_al = None if force_recompute else self.load_cached_alignment(rec_a["fileHash"], rec_b["fileHash"])
+                if cached_al:
+                    alignments[pair_key] = cached_al
+                else:
+                    all_cached = False
+                    inst_a = TRACKS_DIR / id_a / "stems" / "instrumental.wav"
+                    inst_b = TRACKS_DIR / id_b / "stems" / "instrumental.wav"
+                    src_a = inst_a if inst_a.exists() else (TRACKS_DIR / id_a / "working.wav")
+                    src_b = inst_b if inst_b.exists() else (TRACKS_DIR / id_b / "working.wav")
+                    al = align_audio_tracks(src_a, src_b)
+                    alignments[pair_key] = al
+                    self.save_cached_alignment(rec_a["fileHash"], rec_b["fileHash"], al)
+
+            with self._lock:
+                self._jobs[job_id]["results"]["alignments"] = alignments
+            self._update_progress(job_id, stage_id="alignment", stage_status="done", progress=base_pct + 20.0)
+
+            # Stage: Melody Extraction (on isolated Demucs vocals when available)
+            self._update_progress(
+                job_id,
+                stage_id="melody",
+                stage_status="running",
+                progress=base_pct + 22.0,
+                detail="Extracting vocal melody F0 (E2–A5) & MIDI notes...",
+            )
+            for idx, rec in enumerate(records):
+                if cancel_ev.is_set():
+                    return
+                tid = rec["trackId"]
+                t_dir = TRACKS_DIR / tid
+                vox_p = t_dir / "stems" / "vocals.wav"
+                use_vocal = vox_p.exists()
+                if "melody" not in track_analyses[tid] or force_recompute or (use_vocal and track_analyses[tid].get("melody", {}).get("sourceStem") != "vocals"):
+                    all_cached = False
+                    src_wav = vox_p if use_vocal else (t_dir / "working.wav")
                     mel = extract_melody(
                         src_wav,
                         tonic_semitone=int(track_analyses[tid]["features"]["tonicSemitone"]),
@@ -309,64 +359,58 @@ class JobManager:
                         )
                 with self._lock:
                     self._jobs[job_id]["results"]["tracks"][tid] = dict(track_analyses[tid])
-            self._update_progress(job_id, stage_id="melody", stage_status="done", progress=harmony_start)
+            self._update_progress(job_id, stage_id="melody", stage_status="done", progress=90.0)
 
             # Stage: Harmony & Chords
             self._update_progress(
                 job_id,
                 stage_id="harmony",
                 stage_status="running",
-                progress=harmony_start + 1.0,
-                detail="Matching chord progressions & 12-bin Chroma...",
+                progress=92.0,
+                detail="Extracting beat-synchronous chords & Roman numeral progressions...",
             )
             for idx, rec in enumerate(records):
                 if cancel_ev.is_set():
                     return
                 tid = rec["trackId"]
                 t_dir = TRACKS_DIR / tid
-                inst_wav = t_dir / "stems" / "instrumental.wav"
-                if "harmony" not in track_analyses[tid] or force_recompute or inst_wav.exists():
-                    src_wav = inst_wav if inst_wav.exists() else (t_dir / "working.wav")
+                inst_p = t_dir / "stems" / "instrumental.wav"
+                use_inst = inst_p.exists()
+                if "harmony" not in track_analyses[tid] or force_recompute or (use_inst and track_analyses[tid].get("harmony", {}).get("sourceStem") != "instrumental"):
+                    all_cached = False
+                    src_wav = inst_p if use_inst else (t_dir / "working.wav")
                     harm = analyze_harmony(
                         src_wav,
                         tonic_semitone=int(track_analyses[tid]["features"]["tonicSemitone"]),
                         beat_timestamps=track_analyses[tid]["features"]["beatTimestamps"],
+                        used_inst_stem=use_inst,
                     )
                     track_analyses[tid]["harmony"] = harm
                     self.save_cached_track_analysis(rec["fileHash"], track_analyses[tid])
                 with self._lock:
                     self._jobs[job_id]["results"]["tracks"][tid] = dict(track_analyses[tid])
-            self._update_progress(job_id, stage_id="harmony", stage_status="done", progress=95.0)
+            self._update_progress(job_id, stage_id="harmony", stage_status="done", progress=96.0)
 
-            # Stage: Pairwise Similarity
+            # Stage: Musicological Correspondence Metrics
             self._update_progress(
                 job_id,
                 stage_id="similarity",
                 stage_status="running",
-                progress=96.0,
-                detail="Computing transposition-invariant DTW & pairwise similarity...",
+                progress=98.0,
+                detail="Computing aligned melody & chord correspondence metrics...",
                 eta_sec=1,
             )
             comparisons: Dict[str, Any] = {}
-            lyrics_map: Dict[str, str] = {}
-            for tid in track_ids:
-                lyr = self.load_track_lyrics(tid)
-                lyrics_map[tid] = lyr.get("text", "") if lyr else ""
-
-            pairs = [(track_ids[0], track_ids[1])]
-            if len(track_ids) >= 3:
-                pairs.extend([(track_ids[0], track_ids[2]), (track_ids[1], track_ids[2])])
-
-            for a_id, b_id in pairs:
+            for rec_a, rec_b in pairs:
                 if cancel_ev.is_set():
                     return
+                pair_key = f"{rec_a['trackId']}__{rec_b['trackId']}"
                 sim = compute_pairwise_similarity(
-                    track_analyses[a_id],
-                    track_analyses[b_id],
-                    lyrics_a=lyrics_map.get(a_id),
-                    lyrics_b=lyrics_map.get(b_id),
+                    track_analyses[rec_a["trackId"]],
+                    track_analyses[rec_b["trackId"]],
+                    alignment=alignments.get(pair_key),
                 )
-                comparisons[f"{a_id}__{b_id}"] = sim
+                comparisons[pair_key] = sim
 
             with self._lock:
                 job = self._jobs[job_id]
@@ -377,7 +421,7 @@ class JobManager:
                     job["progress"] = 100.0
                     job["etaSec"] = 0
                     job["elapsedSec"] = round(max(0.0, time.monotonic() - self._start_mono[job_id]), 1)
-                    job["detail"] = "All MIR analysis stages completed"
+                    job["detail"] = "All musicological analysis stages completed"
                     job["currentStage"] = "completed"
                     job["updatedAt"] = _now_iso()
             self._update_progress(job_id, stage_id="similarity", stage_status="done", progress=100.0, eta_sec=0)

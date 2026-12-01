@@ -43,8 +43,8 @@ export const ResearchReportTab: React.FC<Props> = ({ tracks, job, lyricsByTrack 
       `- **Track B**: ${b.title} — ${b.artist} (${b.format}, ${b.durationSec}s)`,
       ``,
       `## Acoustic Features`,
-      `- Track A: ${featA?.bpm ?? '-'} BPM, Key ${featA?.key ?? '-'} (conf ${featA?.keyConfidence ?? '-'}), RMS ${featA?.rmsDb ?? '-'} dB`,
-      `- Track B: ${featB?.bpm ?? '-'} BPM, Key ${featB?.key ?? '-'} (conf ${featB?.keyConfidence ?? '-'}), RMS ${featB?.rmsDb ?? '-'} dB`,
+      `- Track A: ${featA?.bpm ?? '-'} BPM, Key ${featA?.key ?? '-'} (corr ${featA?.keyProfileCorrelation ?? '-'}), RMS ${featA?.rmsDb ?? '-'} dB`,
+      `- Track B: ${featB?.bpm ?? '-'} BPM, Key ${featB?.key ?? '-'} (corr ${featB?.keyProfileCorrelation ?? '-'}), RMS ${featB?.rmsDb ?? '-'} dB`,
       ``,
       `## Pairwise Similarity Metrics`,
       ...(firstComp?.dimensions.map(

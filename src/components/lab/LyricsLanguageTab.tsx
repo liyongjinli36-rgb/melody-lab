@@ -8,14 +8,13 @@ interface Props {
   tracks: Partial<Record<TrackSlot, UploadedTrack>>;
   lyricsByTrack: Record<string, LyricsPayload>;
   onUpdateLyrics: (trackId: string, payload: LyricsPayload) => void;
-  onSimilarityUpdated: (comp: PairComparisonResult) => void;
+  onSimilarityUpdated?: (comp: PairComparisonResult) => void;
 }
 
 export const LyricsLanguageTab: React.FC<Props> = ({
   tracks,
   lyricsByTrack,
   onUpdateLyrics,
-  onSimilarityUpdated,
 }) => {
   const { lang } = useI18n();
   const [draftText, setDraftText] = useState<Record<string, string>>({});
@@ -28,23 +27,11 @@ export const LyricsLanguageTab: React.FC<Props> = ({
 
   if (activeTracks.length === 0) return null;
 
-  const refreshSimilarityIfBoth = async () => {
-    if (tracks.A && tracks.B) {
-      try {
-        const comp = await api.recomputeLyricSimilarity([tracks.A.trackId, tracks.B.trackId]);
-        onSimilarityUpdated(comp);
-      } catch {
-        // ignore if audio analysis not completed yet
-      }
-    }
-  };
-
   const handleSaveManual = async (trackId: string, mode: 'manual' | 'txt' | 'lrc', content: string) => {
     setBusyTrack(trackId);
     try {
       const res = await api.saveOrTranscribeLyrics(trackId, { mode, content });
       onUpdateLyrics(trackId, res);
-      await refreshSimilarityIfBoth();
     } finally {
       setBusyTrack(null);
     }
@@ -74,7 +61,6 @@ export const LyricsLanguageTab: React.FC<Props> = ({
       if (res.text) {
         setDraftText((prev) => ({ ...prev, [track.trackId]: res.text }));
       }
-      await refreshSimilarityIfBoth();
     } finally {
       setBusyTrack(null);
     }
@@ -197,7 +183,7 @@ export const LyricsLanguageTab: React.FC<Props> = ({
                   className="px-3.5 py-1.5 rounded-md bg-[#C8A977] text-[#0E1013] text-xs font-medium flex items-center gap-1.5"
                 >
                   <Check className="w-3.5 h-3.5" />
-                  <span>{lang === 'zh' ? '保存并更新歌词相似度' : 'Save & Update Overlap'}</span>
+                  <span>{lang === 'zh' ? '保存校对歌词' : 'Save Proofread Lyrics'}</span>
                 </button>
               </div>
             </div>

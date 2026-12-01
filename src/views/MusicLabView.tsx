@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlignmentResult,
   AnalysisJob,
+  DiscoveryResult,
   LyricsPayload,
-  PairComparisonResult,
+  ResearchMode,
   TrackSlot,
   UploadedTrack,
 } from '@/types/lab';
@@ -12,18 +14,17 @@ import { UploadDeck } from '@/components/lab/UploadDeck';
 import { DualPlayerPanel } from '@/components/lab/DualPlayerPanel';
 import { JobProgressStrip } from '@/components/lab/JobProgressStrip';
 import { OverviewTab } from '@/components/lab/OverviewTab';
-import { MelodyHarmonyTab } from '@/components/lab/MelodyHarmonyTab';
-import { LyricsLanguageTab } from '@/components/lab/LyricsLanguageTab';
+import { MusicalEvidenceTab } from '@/components/lab/MusicalEvidenceTab';
+import { HistorySourcesTab } from '@/components/lab/HistorySourcesTab';
 import { StemsMixingTab } from '@/components/lab/StemsMixingTab';
-import { ResearchReportTab } from '@/components/lab/ResearchReportTab';
-import { AiAssistantPanel } from '@/components/lab/AiAssistantPanel';
-import { SectionHeader } from '@/components/common/SectionHeader';
 
 interface Props {
   backendOnline: boolean;
   deepseekConfigured: boolean;
   onOpenSettings: () => void;
-  onOpenCaseStudy: () => void;
+  researchMode: ResearchMode;
+  exampleLoaded: boolean;
+  loadExampleSignal: number;
   clearSignal: number;
 }
 
@@ -31,7 +32,9 @@ export const MusicLabView: React.FC<Props> = ({
   backendOnline,
   deepseekConfigured,
   onOpenSettings,
-  onOpenCaseStudy,
+  researchMode,
+  exampleLoaded,
+  loadExampleSignal,
   clearSignal,
 }) => {
   const { lang } = useI18n();
@@ -42,70 +45,108 @@ export const MusicLabView: React.FC<Props> = ({
 
   const [job, setJob] = useState<AnalysisJob | null>(null);
   const [lyricsByTrack, setLyricsByTrack] = useState<Record<string, LyricsPayload>>({});
-  const [overrideComp, setOverrideComp] = useState<PairComparisonResult | null>(null);
+  const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
   const hydratedRef = useRef(false);
 
-  // Hydrate previously uploaded tracks & cached MIR results on load/reload
+  const hydrateFromWorkspace = async (): Promise<{
+    ok: boolean;
+    trackA?: UploadedTrack;
+    trackB?: UploadedTrack;
+    hasV3Data: boolean;
+  }> => {
+    try {
+      const ws = await api.listWorkspaceTracks();
+      if (!ws.tracks || Object.keys(ws.tracks).length === 0) {
+        return { ok: false, hasV3Data: false };
+      }
+      setTracks(ws.tracks);
+      if (ws.tracks.C) setShowTrackC(true);
+      if (ws.lyrics) setLyricsByTrack(ws.lyrics);
+
+      const trackIds = (['A', 'B', 'C'] as TrackSlot[])
+        .map((s) => ws.tracks[s]?.trackId)
+        .filter((id): id is string => Boolean(id));
+
+      const hasV3Data = Boolean(
+        Object.keys(ws.analyses).length > 0 &&
+          ws.alignments &&
+          Object.keys(ws.alignments).length > 0 &&
+          ws.comparisons &&
+          Object.keys(ws.comparisons).length > 0
+      );
+
+      if (hasV3Data) {
+        setJob({
+          jobId: 'restored_cache',
+          trackIds,
+          status: 'completed',
+          progress: 100,
+          currentStage: 'completed',
+          cacheHit: true,
+          error: null,
+          stages: [
+            { id: 'audio_read', label: 'Audio Validation & Reading', status: 'done' },
+            {
+              id: 'stems',
+              label: 'Demucs Source Separation',
+              status: Object.values(ws.tracks).some((t) => t?.stemsStatus === 'ready') ? 'done' : 'skipped',
+            },
+            { id: 'basic_features', label: 'Tempo, Key & Energy Features', status: 'done' },
+            { id: 'alignment', label: '12-Transposition Music Alignment', status: 'done' },
+            { id: 'melody', label: 'Vocal Melody F0 & MIDI', status: 'done' },
+            { id: 'harmony', label: 'Beat-Aligned Chord & Roman Analysis', status: 'done' },
+            { id: 'similarity', label: 'Musicological Correspondence Metrics', status: 'done' },
+          ],
+          results: {
+            tracks: ws.analyses,
+            alignments: ws.alignments ?? {},
+            comparisons: ws.comparisons ?? {},
+          },
+        });
+      }
+      return {
+        ok: true,
+        trackA: ws.tracks.A,
+        trackB: ws.tracks.B,
+        hasV3Data,
+      };
+    } catch {
+      return { ok: false, hasV3Data: false };
+    }
+  };
+
   useEffect(() => {
     if (!backendOnline || hydratedRef.current) return;
     hydratedRef.current = true;
+    void hydrateFromWorkspace();
+  }, [backendOnline]);
 
+  // When Load Example is clicked, hydrate workspace & trigger fresh v3 analysis if needed
+  useEffect(() => {
+    if (loadExampleSignal === 0) return;
     void (async () => {
-      try {
-        const ws = await api.listWorkspaceTracks();
-        if (!ws.tracks || Object.keys(ws.tracks).length === 0) return;
-        setTracks(ws.tracks);
-        if (ws.tracks.C) setShowTrackC(true);
-        if (ws.lyrics) setLyricsByTrack(ws.lyrics);
-
-        const trackIds = (['A', 'B', 'C'] as TrackSlot[])
-          .map((s) => ws.tracks[s]?.trackId)
-          .filter((id): id is string => Boolean(id));
-
-        if (Object.keys(ws.analyses).length > 0) {
-          setJob({
-            jobId: 'restored_cache',
-            trackIds,
-            status: 'completed',
-            progress: 100,
-            currentStage: 'completed',
-            cacheHit: true,
-            error: null,
-            stages: [
-              { id: 'audio_read', label: 'Audio Validation & Reading', status: 'done' },
-              { id: 'basic_features', label: 'Basic MIR Features (BPM / Key / Chroma / MFCC)', status: 'done' },
-              {
-                id: 'stems',
-                label: 'Demucs Source Separation',
-                status: Object.values(ws.tracks).some((t) => t?.stemsStatus === 'ready') ? 'done' : 'skipped',
-              },
-              { id: 'melody', label: 'Melody F0 & MIDI Extraction', status: 'done' },
-              { id: 'harmony', label: 'Harmonic & Chord Progression Analysis', status: 'done' },
-              { id: 'similarity', label: 'Cross-Track Quantitative Similarity', status: 'done' },
-            ],
-            results: {
-              tracks: ws.analyses,
-              comparisons: ws.comparisons,
-            },
-          });
-        }
-      } catch {
-        // ignore restore error
+      const ws = await hydrateFromWorkspace();
+      if (ws.ok && ws.trackA && ws.trackB && !ws.hasV3Data) {
+        const started = await api.startAnalysis([ws.trackA.trackId, ws.trackB.trackId], {
+          forceRecompute: false,
+          runStems: true,
+        });
+        setJob(started);
       }
     })();
-  }, [backendOnline]);
+  }, [loadExampleSignal]);
 
   useEffect(() => {
     if (clearSignal > 0) {
       setTracks({});
       setJob(null);
       setLyricsByTrack({});
-      setOverrideComp(null);
+      setDiscovery(null);
       setShowTrackC(false);
     }
   }, [clearSignal]);
 
-  // Poll running job progressively and refresh track records when completed
+  // Poll running job progressively
   useEffect(() => {
     if (!job || (job.status !== 'queued' && job.status !== 'running')) return;
     const timer = window.setInterval(async () => {
@@ -130,7 +171,7 @@ export const MusicLabView: React.FC<Props> = ({
       const uploaded = await api.uploadTrack(file, slot);
       setTracks((prev) => ({ ...prev, [slot]: uploaded }));
       setJob(null);
-      setOverrideComp(null);
+      setDiscovery(null);
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
@@ -141,7 +182,7 @@ export const MusicLabView: React.FC<Props> = ({
   const handleUpdateMeta = async (
     trackId: string,
     slot: TrackSlot,
-    patch: { title?: string; artist?: string; language?: string }
+    patch: { title?: string; artist?: string; language?: string; album?: string; year?: string }
   ) => {
     setTracks((prev) =>
       prev[slot] ? { ...prev, [slot]: { ...prev[slot]!, ...patch } } : prev
@@ -163,7 +204,7 @@ export const MusicLabView: React.FC<Props> = ({
     });
     if (slot === 'C') setShowTrackC(false);
     setJob(null);
-    setOverrideComp(null);
+    setDiscovery(null);
   };
 
   const handleClearAll = () => {
@@ -173,21 +214,22 @@ export const MusicLabView: React.FC<Props> = ({
     setTracks({});
     setJob(null);
     setLyricsByTrack({});
-    setOverrideComp(null);
+    setDiscovery(null);
     setShowTrackC(false);
     setUploadError(null);
   };
 
-  const handleAnalyze = async (forceRecompute = false, runStems = false) => {
+  const handleAnalyze = async (forceRecompute = false, runStems = true) => {
     const ids = (['A', 'B', 'C'] as TrackSlot[])
       .map((s) => tracks[s]?.trackId)
       .filter((id): id is string => Boolean(id));
     if (ids.length < 2) return;
     setUploadError(null);
-    setOverrideComp(null);
     try {
       const started = await api.startAnalysis(ids, { forceRecompute, runStems });
       setJob(started);
+      // Kick off MusicBrainz & academic paper lookup in parallel without blocking audio analysis
+      void api.runDiscovery(ids[0], ids[1], false).then(setDiscovery).catch(() => {});
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Failed to start analysis');
     }
@@ -201,226 +243,187 @@ export const MusicLabView: React.FC<Props> = ({
   };
 
   const isAnalyzing = job?.status === 'queued' || job?.status === 'running';
-  const hasAnalysisData = Boolean(job && Object.keys(job.results.tracks).length > 0);
+  const hasAnalysisData = Boolean(job && Object.keys(job.results.comparisons).length > 0);
   const hasAnyTrack = Boolean(tracks.A || tracks.B || tracks.C);
 
-  const jumpAnchors = [
-    { id: 'lab-player', labelEn: '01 · Player & Segments', labelZh: '01 · 双轨播放器' },
-    { id: 'lab-stems', labelEn: '02 · Matrix & Stems DAW', labelZh: '02 · 分层矩阵与多轨' },
-    { id: 'lab-overview', labelEn: '03 · Similarity & Features', labelZh: '03 · 特征与相似度雷达' },
-    { id: 'lab-melody', labelEn: '04 · Piano Roll & Chords', labelZh: '04 · 旋律与和声时间轴' },
-    { id: 'lab-lyrics', labelEn: '05 · Lyrics & DeepSeek AI', labelZh: '05 · 歌词与 AI 阐释' },
-    { id: 'lab-report', labelEn: '06 · Report & Export', labelZh: '06 · 研究报告导出' },
+  const primaryPairKey =
+    tracks.A && tracks.B ? `${tracks.A.trackId}__${tracks.B.trackId}` : '';
+  const activeAlignment: AlignmentResult | null =
+    (primaryPairKey && job?.results.alignments?.[primaryPairKey]) || null;
+
+  const sectionsMeta: { id: string; num: string; labelEn: string; labelZh: string }[] = [
+    { id: 'overview', num: '01', labelEn: 'Overview · Core Research Answers', labelZh: '01 · 研究总览与核心结论' },
+    { id: 'evidence', num: '02', labelEn: 'Musical Evidence · Alignment, Melody & Chords', labelZh: '02 · 音乐证据（对齐 / 旋律 / 和弦 / 歌词）' },
+    { id: 'studio', num: '03', labelEn: 'Audio Studio · Stems & Aligned Phrase Remix', labelZh: '03 · 分轨监听与对齐乐句混音' },
+    { id: 'history', num: '04', labelEn: 'History & Sources · Database, Academic & DeepSeek RAG', labelZh: '04 · 历史检索、学术文献与 DeepSeek 研判' },
   ];
 
   const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (
-    <div className="space-y-12">
-      {/* Upload Area & Job Status */}
-      <div className="space-y-5">
-        <UploadDeck
-          tracks={tracks}
-          showTrackC={showTrackC}
-          onShowTrackC={() => setShowTrackC(true)}
-          onUploadFile={handleUpload}
-          onUpdateMeta={handleUpdateMeta}
-          onRemoveTrack={handleRemoveTrack}
-          onClearAll={handleClearAll}
-          onAnalyze={handleAnalyze}
-          onOpenCaseStudy={onOpenCaseStudy}
-          uploadingSlot={uploadingSlot}
-          analyzing={Boolean(isAnalyzing)}
-          backendOnline={backendOnline}
-        />
+    <div className="space-y-7">
+      <UploadDeck
+        tracks={tracks}
+        showTrackC={showTrackC}
+        onShowTrackC={() => setShowTrackC(true)}
+        onUploadFile={handleUpload}
+        onUpdateMeta={handleUpdateMeta}
+        onRemoveTrack={handleRemoveTrack}
+        onClearAll={handleClearAll}
+        onAnalyze={handleAnalyze}
+        uploadingSlot={uploadingSlot}
+        analyzing={Boolean(isAnalyzing)}
+        backendOnline={backendOnline}
+      />
 
-        {uploadError && (
-          <div className="p-3.5 rounded-lg bg-[#D4894A]/15 border border-[#D4894A]/40 text-xs text-[#F2F1EE]">
-            {uploadError}
-          </div>
-        )}
-
-        <JobProgressStrip
-          job={job}
-          tracks={tracks}
-          onCancel={() => void handleCancelJob()}
-          onRetry={(force) => void handleAnalyze(force, true)}
-        />
-      </div>
-
-      {/* Compact Sticky Quick-Jump Bar (All sections stay open below) */}
-      {hasAnyTrack && (
-        <div className="sticky top-14 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2.5 bg-[#0E1013]/92 backdrop-blur-md hairline-t hairline-b flex items-center gap-2 overflow-x-auto no-scrollbar">
-          <span className="text-[11px] font-mono-tabular text-[#C8A977] shrink-0 mr-1">
-            {lang === 'zh' ? '工作台全览跳转：' : 'QUICK JUMP:'}
-          </span>
-          {jumpAnchors.map((anc) => (
-            <button
-              key={anc.id}
-              type="button"
-              onClick={() => scrollToSection(anc.id)}
-              className="px-2.5 py-1 rounded-md bg-[#15181D] hover:bg-[#232830] border border-white/8 text-[11px] text-[#9CA3AF] hover:text-[#F2F1EE] whitespace-nowrap transition-colors"
-            >
-              {lang === 'zh' ? anc.labelZh : anc.labelEn}
-            </button>
-          ))}
+      {uploadError && (
+        <div className="p-3.5 rounded-lg bg-[#D4894A]/15 border border-[#D4894A]/40 text-xs text-[#F2F1EE]">
+          {uploadError}
         </div>
       )}
 
-      {/* 01 · Dual-Track Player & Structural Sections */}
-      {hasAnyTrack && (
-        <section id="lab-player" className="scroll-mt-28">
-          <SectionHeader
-            chapterNum="01"
-            kicker="LISTENING PLAYER"
-            title={lang === 'zh' ? '双歌曲真实波形对照播放器' : 'Dual-Track Real Waveform Player'}
-            subtitle={
-              lang === 'zh'
-                ? '直接在真实音频波形上定位、同位置 A/B 切换，或按检测到的曲式段落跳转与循环试听。'
-                : 'Audition uploaded masters directly on real PCM waveforms, toggle A/B at cursor, and loop detected sections.'
-            }
-            status="verified_local"
-          />
-          <DualPlayerPanel tracks={tracks} job={job} />
-        </section>
-      )}
+      <JobProgressStrip
+        job={job}
+        tracks={tracks}
+        onCancel={() => void handleCancelJob()}
+        onRetry={(force) => void handleAnalyze(force, true)}
+      />
 
-      {/* 02 · 2D Layer Matrix, Multi-Stem DAW & Experimental Remix */}
-      {hasAnyTrack && (
-        <section id="lab-stems" className="scroll-mt-28">
-          <SectionHeader
-            chapterNum="02"
-            kicker="STEMS & MIXING"
-            title={lang === 'zh' ? '二维分层对照矩阵、多轨 DAW 与跨版本混音' : '2D Layer Matrix, Multi-Stem DAW & Phrase Remix'}
-            subtitle={
-              lang === 'zh'
-                ? '运行真实 Demucs (htdemucs) 人声与伴奏分离，独立播放、静音、独奏，并实验跨歌曲人声与伴奏嫁接。'
-                : 'Isolate real vocals, drums, bass, and other stems via Demucs, control independent tracks, or render a 10–20s phrase remix.'
-            }
-            status={
-              Object.values(tracks).some((t) => t?.stemsStatus === 'ready')
-                ? 'verified_local'
-                : 'pending'
-            }
-          />
-          <StemsMixingTab
-            tracks={tracks}
-            onTrackUpdated={(slot, updated) =>
-              setTracks((prev) => ({ ...prev, [slot]: updated }))
-            }
-          />
-        </section>
-      )}
-
-      {/* 03 · Acoustic Telemetry & 7-Dimension Similarity */}
-      {hasAnalysisData && job && (
-        <section id="lab-overview" className="scroll-mt-28">
-          <SectionHeader
-            chapterNum="03"
-            kicker="QUANTITATIVE OVERVIEW"
-            title={lang === 'zh' ? '基础声学特征与七维相似度雷达图' : 'Acoustic Telemetry & Multi-Dimensional Similarity'}
-            subtitle={
-              lang === 'zh'
-                ? '展示真实计算的 BPM、调性、音域分布、曲式段落与七维量化相似度（绝不合并成无依据总分）。'
-                : 'Real Librosa BPM, key confidence, pitch register, structural bars, and 7 independent similarity metrics.'
-            }
-            status="verified_local"
-          />
-          <OverviewTab
-            tracks={tracks}
-            job={job}
-            overrideComparison={overrideComp}
-          />
-        </section>
-      )}
-
-      {/* 04 · Melody Piano Roll, Auditionable Chords & Chroma Heatmap */}
-      {hasAnalysisData && job && (
-        <section id="lab-melody" className="scroll-mt-28">
-          <SectionHeader
-            chapterNum="04"
-            kicker="MELODY & HARMONY"
-            title={lang === 'zh' ? 'Piano Roll 旋律叠加、可试听和弦与色度热力图' : 'Piano Roll Contour, Auditionable Chords & Chroma'}
-            subtitle={
-              lang === 'zh'
-                ? '支持原调/移调归一化对比、导出标准 MIDI 文件、点击和弦卡片试听原声片段及人工纠错。'
-                : 'Inspect pYIN F0 contours & MIDI blocks, download .mid files, audition chord windows, and correct notes or chords inline.'
-            }
-            status="verified_local"
-          />
-          <MelodyHarmonyTab
-            tracks={tracks}
-            job={job}
-            onUpdateJobTrack={(trackId, patch) => {
-              setJob((prev) => {
-                if (!prev) return prev;
-                return {
+      <DualPlayerPanel
+        tracks={tracks}
+        alignment={activeAlignment}
+        onAlignmentUpdated={(updated) => {
+          if (!primaryPairKey) return;
+          setJob((prev) =>
+            prev
+              ? {
                   ...prev,
                   results: {
                     ...prev.results,
-                    tracks: {
-                      ...prev.results.tracks,
-                      [trackId]: { ...prev.results.tracks[trackId], ...patch },
-                    },
+                    alignments: { ...prev.results.alignments, [primaryPairKey]: updated },
                   },
-                };
-              });
-            }}
-          />
-        </section>
-      )}
+                }
+              : prev
+          );
+        }}
+      />
 
-      {/* 05 · Lyrics & DeepSeek AI Research Assistant */}
+      {/* Unified Continuous Single-Page Layout (All Sections Expanded Vertically) */}
       {hasAnyTrack && (
-        <section id="lab-lyrics" className="scroll-mt-28 space-y-6">
-          <SectionHeader
-            chapterNum="05"
-            kicker="LYRICS & AI ASSISTANT"
-            title={lang === 'zh' ? '歌词转录校对与 DeepSeek 音乐学辅助解释' : 'Lyrics Alignment & Evidence-Grounded AI Assistant'}
-            subtitle={
-              lang === 'zh'
-                ? '支持 TXT/LRC 导入、人工粘贴校对或本地 Whisper 转录，并将 Python 实测 JSON 交给 DeepSeek 进行文化解读。'
-                : 'Import TXT/LRC, proofread transcripts, or ask DeepSeek to interpret the real Python MIR telemetry.'
-            }
-          />
-          <LyricsLanguageTab
-            tracks={tracks}
-            lyricsByTrack={lyricsByTrack}
-            onUpdateLyrics={(tid, payload) =>
-              setLyricsByTrack((prev) => ({ ...prev, [tid]: payload }))
-            }
-            onSimilarityUpdated={(comp) => setOverrideComp(comp)}
-          />
-          <AiAssistantPanel
-            tracks={tracks}
-            deepseekConfigured={deepseekConfigured}
-            onOpenSettings={onOpenSettings}
-          />
-        </section>
-      )}
+        <div className="space-y-10">
+          {/* Quick-Jump Directory Strip (No Tab Hiding) */}
+          <nav
+            aria-label="Analysis Sections"
+            className="flex flex-wrap items-center gap-2 pb-3 hairline-b"
+          >
+            {sectionsMeta.map((sec) => (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => scrollToSection(sec.id)}
+                className="px-3.5 py-1.5 rounded-md text-xs font-medium bg-[#181B20] border border-white/10 text-[#9CA3AF] hover:text-[#F2F1EE] hover:border-[#C8A977]/45 transition-colors"
+              >
+                {lang === 'zh' ? sec.labelZh : `${sec.num} · ${sec.labelEn.split(' · ')[0]}`}
+              </button>
+            ))}
+          </nav>
 
-      {/* 06 · Research Report & Export */}
-      {hasAnalysisData && job && (
-        <section id="lab-report" className="scroll-mt-28">
-          <SectionHeader
-            chapterNum="06"
-            kicker="RESEARCH REPORT"
-            title={lang === 'zh' ? '分析溯源报告与结构化数据导出' : 'Research Report, Provenance & Data Export'}
-            subtitle={
-              lang === 'zh'
-                ? '查看文件哈希溯源、方法论边界并一键导出完整 JSON 或 Markdown 研究报告。'
-                : 'Audit SHA-256 provenance, methodological boundaries, and export full JSON or Markdown reports.'
-            }
-          />
-          <ResearchReportTab
-            tracks={tracks}
-            job={job}
-            lyricsByTrack={lyricsByTrack}
-          />
-        </section>
+          {!hasAnalysisData && (
+            <div className="studio-surface p-6 text-center text-xs text-[#9CA3AF]">
+              {lang === 'zh'
+                ? '请点击上方「Analyze & Discover」运行 12 半音移调对齐、人声旋律/和弦分析与历史文献检索，以下全部分析模块将在同一页面连续展开。'
+                : 'Click "Analyze & Discover" above to run 12-shift alignment, melody/harmony analysis, and historical lookup. All sections render continuously on this page.'}
+            </div>
+          )}
+
+          {hasAnalysisData && job && (
+            <>
+              <section id="overview" className="scroll-mt-20 space-y-4">
+                <div className="flex items-baseline justify-between pb-2 hairline-b">
+                  <h2 className="text-lg font-editorial text-[#F2F1EE]">
+                    {lang === 'zh' ? sectionsMeta[0].labelZh : `${sectionsMeta[0].num} · ${sectionsMeta[0].labelEn}`}
+                  </h2>
+                </div>
+                <OverviewTab
+                  tracks={tracks}
+                  job={job}
+                  alignment={activeAlignment}
+                  discovery={discovery}
+                  researchMode={researchMode}
+                  exampleLoaded={exampleLoaded}
+                />
+              </section>
+
+              <section id="evidence" className="scroll-mt-20 pt-4 space-y-4">
+                <div className="flex items-baseline justify-between pb-2 hairline-b">
+                  <h2 className="text-lg font-editorial text-[#F2F1EE]">
+                    {lang === 'zh' ? sectionsMeta[1].labelZh : `${sectionsMeta[1].num} · ${sectionsMeta[1].labelEn}`}
+                  </h2>
+                </div>
+                <MusicalEvidenceTab
+                  tracks={tracks}
+                  job={job}
+                  alignment={activeAlignment}
+                  lyricsByTrack={lyricsByTrack}
+                  onUpdateLyrics={(tid, payload) =>
+                    setLyricsByTrack((prev) => ({ ...prev, [tid]: payload }))
+                  }
+                  onUpdateJobTrack={(trackId, patch) => {
+                    setJob((prev) => {
+                      if (!prev) return prev;
+                      return {
+                        ...prev,
+                        results: {
+                          ...prev.results,
+                          tracks: {
+                            ...prev.results.tracks,
+                            [trackId]: { ...prev.results.tracks[trackId], ...patch },
+                          },
+                        },
+                      };
+                    });
+                  }}
+                  researchMode={researchMode}
+                  exampleLoaded={exampleLoaded}
+                />
+              </section>
+            </>
+          )}
+
+          <section id="studio" className="scroll-mt-20 pt-4 space-y-4">
+            <div className="flex items-baseline justify-between pb-2 hairline-b">
+              <h2 className="text-lg font-editorial text-[#F2F1EE]">
+                {lang === 'zh' ? sectionsMeta[2].labelZh : `${sectionsMeta[2].num} · ${sectionsMeta[2].labelEn}`}
+              </h2>
+            </div>
+            <StemsMixingTab
+              tracks={tracks}
+              alignment={activeAlignment}
+              onTrackUpdated={(slot, updated) =>
+                setTracks((prev) => ({ ...prev, [slot]: updated }))
+              }
+            />
+          </section>
+
+          <section id="history" className="scroll-mt-20 pt-4 space-y-4">
+            <div className="flex items-baseline justify-between pb-2 hairline-b">
+              <h2 className="text-lg font-editorial text-[#F2F1EE]">
+                {lang === 'zh' ? sectionsMeta[3].labelZh : `${sectionsMeta[3].num} · ${sectionsMeta[3].labelEn}`}
+              </h2>
+            </div>
+            <HistorySourcesTab
+              tracks={tracks}
+              discovery={discovery}
+              onDiscoveryLoaded={setDiscovery}
+              deepseekConfigured={deepseekConfigured}
+              onOpenSettings={onOpenSettings}
+              researchMode={researchMode}
+              exampleLoaded={exampleLoaded}
+            />
+          </section>
+        </div>
       )}
     </div>
   );

@@ -1,12 +1,15 @@
 import {
   AIInterpretResponse,
+  AlignmentResult,
   AnalysisJob,
   BackendHealth,
+  DiscoveryResult,
   ExtractedChord,
   ExtractedNote,
   LyricsPayload,
   PairComparisonResult,
   RemixResponse,
+  TrackAnalysisBundle,
   TrackHarmony,
   TrackMelody,
   TrackSlot,
@@ -34,13 +37,21 @@ export const api = {
   listWorkspaceTracks: () =>
     jsonFetch<{
       tracks: Partial<Record<TrackSlot, UploadedTrack>>;
-      analyses: Record<string, import('@/types/lab').TrackAnalysisBundle>;
+      analyses: Record<string, TrackAnalysisBundle>;
+      alignments: Record<string, AlignmentResult>;
       lyrics: Record<string, LyricsPayload>;
       comparisons: Record<string, PairComparisonResult>;
     }>('/api/tracks'),
 
   saveDeepSeekSettings: (payload: { apiKey: string; baseUrl?: string; model?: string }) =>
     jsonFetch<{ configured: boolean; model: string; baseUrl: string }>('/api/settings/deepseek', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  saveSearchSettings: (payload: { provider: 'tavily' | 'brave' | ''; apiKey: string }) =>
+    jsonFetch<{ provider: string; configured: boolean }>('/api/settings/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -56,7 +67,10 @@ export const api = {
     });
   },
 
-  updateMetadata: (trackId: string, patch: { title?: string; artist?: string; language?: string }) =>
+  updateMetadata: (
+    trackId: string,
+    patch: { title?: string; artist?: string; language?: string; album?: string; year?: string }
+  ) =>
     jsonFetch<UploadedTrack>(`/api/tracks/${trackId}/metadata`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -73,7 +87,7 @@ export const api = {
       body: JSON.stringify({
         trackIds,
         forceRecompute: opts?.forceRecompute ?? false,
-        runStems: opts?.runStems ?? false,
+        runStems: opts?.runStems ?? true,
       }),
     }),
 
@@ -87,6 +101,21 @@ export const api = {
       `/api/tracks/${trackId}/stems`,
       { method: 'POST' }
     ),
+
+  addManualAnchor: (payload: {
+    trackAId: string;
+    trackBId: string;
+    startA: number;
+    endA: number;
+    startB: number;
+    endB: number;
+    label: string;
+  }) =>
+    jsonFetch<AlignmentResult>('/api/alignment/anchors', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 
   updateMelodyNotes: (trackId: string, notes: ExtractedNote[]) =>
     jsonFetch<TrackMelody>(`/api/tracks/${trackId}/melody`, {
@@ -117,11 +146,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  recomputeLyricSimilarity: (trackIds: string[]) =>
-    jsonFetch<PairComparisonResult>('/api/tracks/compare-lyrics', {
+  runDiscovery: (trackAId: string, trackBId?: string, forceRefresh = false) =>
+    jsonFetch<DiscoveryResult>('/api/discovery/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ trackIds }),
+      body: JSON.stringify({ trackAId, trackBId, forceRefresh }),
     }),
 
   aiInterpret: (payload: {
@@ -129,6 +158,7 @@ export const api = {
     trackBId?: string;
     task: 'explain_features' | 'compare_songs' | 'translate_lyrics' | 'compare_themes' | 'research_questions';
     targetLanguage: string;
+    audienceMode: 'general' | 'researcher';
     customPrompt?: string;
   }) =>
     jsonFetch<AIInterpretResponse>('/api/ai/interpret', {
@@ -140,8 +170,12 @@ export const api = {
   renderRemix: (payload: {
     vocalTrackId: string;
     instrumentalTrackId: string;
-    startSec: number;
-    durationSec: number;
+    vocalStartSec: number;
+    vocalEndSec?: number;
+    instStartSec?: number;
+    instEndSec?: number;
+    durationSec?: number;
+    semitoneShiftOverride?: number;
     forceIncompatible?: boolean;
   }) =>
     jsonFetch<RemixResponse>('/api/remix/render', {

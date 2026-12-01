@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Upload, Music2, Plus, X, Sparkles, BookOpen, RefreshCw, Disc3 } from 'lucide-react';
+import { Upload, Plus, X, Sparkles, RefreshCw, Disc3 } from 'lucide-react';
 import { TrackSlot, UploadedTrack } from '@/types/lab';
 import { useI18n } from '@/i18n/I18nContext';
 
@@ -8,11 +8,14 @@ interface Props {
   showTrackC: boolean;
   onShowTrackC: () => void;
   onUploadFile: (file: File, slot: TrackSlot) => Promise<void>;
-  onUpdateMeta: (trackId: string, slot: TrackSlot, patch: { title?: string; artist?: string; language?: string }) => Promise<void>;
+  onUpdateMeta: (
+    trackId: string,
+    slot: TrackSlot,
+    patch: { title?: string; artist?: string; language?: string; album?: string; year?: string }
+  ) => Promise<void>;
   onRemoveTrack: (slot: TrackSlot) => void;
   onClearAll: () => void;
   onAnalyze: (forceRecompute?: boolean, runStems?: boolean) => void;
-  onOpenCaseStudy: () => void;
   uploadingSlot: TrackSlot | null;
   analyzing: boolean;
   backendOnline: boolean;
@@ -21,7 +24,7 @@ interface Props {
 const SLOT_CONFIG: Record<TrackSlot, { titleEn: string; titleZh: string; color: string }> = {
   A: { titleEn: 'Track A — Reference Music', titleZh: 'Track A — 参考基准曲目', color: '#5D93C4' },
   B: { titleEn: 'Track B — Comparison Music', titleZh: 'Track B — 对比分析曲目', color: '#D4894A' },
-  C: { titleEn: 'Track C — Additional Comparison', titleZh: 'Track C — 第三首对比曲目', color: '#5AA382' },
+  C: { titleEn: 'Track C — Optional Third Version', titleZh: 'Track C — 可选第三版本', color: '#5AA382' },
 };
 
 const TrackDropSlot: React.FC<{
@@ -29,7 +32,7 @@ const TrackDropSlot: React.FC<{
   track?: UploadedTrack;
   isUploading: boolean;
   onFile: (f: File) => void;
-  onMetaChange: (patch: { title?: string; artist?: string; language?: string }) => void;
+  onMetaChange: (patch: { title?: string; artist?: string; language?: string; album?: string; year?: string }) => void;
   onRemove: () => void;
 }> = ({ slot, track, isUploading, onFile, onMetaChange, onRemove }) => {
   const { lang } = useI18n();
@@ -53,9 +56,7 @@ const TrackDropSlot: React.FC<{
         setDragging(false);
         handleFiles(e.dataTransfer.files);
       }}
-      className={`studio-surface p-4 transition-colors ${
-        dragging ? 'border-[#C8A977] bg-[#1D2128]' : ''
-      }`}
+      className={`studio-surface p-4 transition-colors ${dragging ? 'border-[#C8A977] bg-[#1D2128]' : ''}`}
       style={{ borderTopWidth: '2px', borderTopColor: cfg.color }}
     >
       <input
@@ -69,7 +70,7 @@ const TrackDropSlot: React.FC<{
         }}
       />
 
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between mb-2.5">
         <span className="text-xs font-medium" style={{ color: cfg.color }}>
           {lang === 'zh' ? cfg.titleZh : cfg.titleEn}
         </span>
@@ -86,7 +87,7 @@ const TrackDropSlot: React.FC<{
             <button
               type="button"
               onClick={onRemove}
-              className="text-[#6B7280] hover:text-[#D4894A] p-1 rounded hover:bg-white/5"
+              className="text-[#6B7280] hover:text-[#D4894A] p-1 rounded"
               title="Remove track"
             >
               <X className="w-3.5 h-3.5" />
@@ -100,14 +101,14 @@ const TrackDropSlot: React.FC<{
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={isUploading}
-          className="w-full py-7 px-4 rounded-lg border border-dashed border-white/12 hover:border-white/25 bg-[#0E1013]/60 flex flex-col items-center justify-center gap-2 text-center transition-colors"
+          className="w-full py-6 px-4 rounded-lg border border-dashed border-white/12 hover:border-white/25 bg-[#0E1013]/60 flex flex-col items-center justify-center gap-1.5 text-center"
         >
           <Upload className="w-5 h-5" style={{ color: cfg.color }} />
           <div className="text-xs text-[#F2F1EE] font-medium">
             {isUploading
               ? lang === 'zh'
-                ? '正在解码与提取波形...'
-                : 'Decoding audio & extracting metadata...'
+                ? '正在解码与读取封面...'
+                : 'Decoding audio & metadata...'
               : lang === 'zh'
                 ? '点击选择或拖拽音频文件'
                 : 'Drop audio file or click to browse'}
@@ -124,7 +125,7 @@ const TrackDropSlot: React.FC<{
             )}
           </div>
 
-          <div className="flex-1 min-w-0 space-y-1.5">
+          <div className="flex-1 min-w-0 space-y-1">
             <input
               type="text"
               value={track.title}
@@ -143,15 +144,23 @@ const TrackDropSlot: React.FC<{
               />
               <input
                 type="text"
+                value={track.year ?? ''}
+                onChange={(e) => onMetaChange({ year: e.target.value })}
+                aria-label="Year"
+                placeholder="Year"
+                className="w-14 bg-[#0E1013] px-1.5 py-0.5 rounded text-[11px] text-[#9CA3AF] border border-white/8"
+              />
+              <input
+                type="text"
                 value={track.language}
                 onChange={(e) => onMetaChange({ language: e.target.value })}
-                aria-label="Track language"
+                aria-label="Language"
                 placeholder="Lang"
-                className="w-20 bg-[#0E1013] px-2 py-0.5 rounded text-[11px] text-[#9CA3AF] border border-white/8 focus:outline-none"
+                className="w-20 bg-[#0E1013] px-1.5 py-0.5 rounded text-[11px] text-[#9CA3AF] border border-white/8"
               />
             </div>
-            <div className="text-[11px] text-[#6B7280] font-mono-tabular">
-              {track.format} · {track.durationSec.toFixed(1)}s · {(track.sampleRate / 1000).toFixed(1)} kHz
+            <div className="text-[11px] text-[#6B7280] font-mono-tabular truncate">
+              {track.format} · {track.durationSec.toFixed(1)}s{track.album ? ` · ${track.album}` : ''}
             </div>
           </div>
         </div>
@@ -169,7 +178,6 @@ export const UploadDeck: React.FC<Props> = ({
   onRemoveTrack,
   onClearAll,
   onAnalyze,
-  onOpenCaseStudy,
   uploadingSlot,
   analyzing,
   backendOnline,
@@ -180,52 +188,41 @@ export const UploadDeck: React.FC<Props> = ({
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-editorial text-3xl sm:text-4xl text-[#F2F1EE] tracking-tight">
-            {lang === 'zh' ? '双歌曲通用音乐分析工作台' : 'Universal Dual-Song Music Analysis'}
+            {lang === 'zh' ? '旋律有国籍吗？— 双歌曲音乐研究工作台' : 'Does a Melody Have a Nationality? — Music Lab'}
           </h1>
-          <p className="text-xs sm:text-sm text-[#9CA3AF] mt-1">
+          <p className="text-xs sm:text-sm text-[#9CA3AF] mt-0.5">
             {lang === 'zh'
-              ? '上传任意两首真实歌曲，自动完成波形提取、BPM/调性、pYIN 旋律、和弦时间轴、多维相似度与 Demucs 人声分离。'
-              : 'Upload any two recordings to extract real BPM, key, pYIN melody, chord progressions, pairwise similarity, and Demucs stems.'}
+              ? '探索两首歌曲：保留了什么？改变了什么？以及它们之间的音乐与历史文化联系。'
+              : 'Upload any two recordings (or load the 1989 Case Study) to discover what is preserved, what changed, and what connects them.'}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onOpenCaseStudy}
-            className="px-3 py-1.5 rounded-md bg-[#15181D] border border-white/10 hover:border-[#C8A977]/60 text-xs text-[#F2F1EE] flex items-center gap-1.5 transition-colors"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-[#C8A977]" />
-            <span>{lang === 'zh' ? '查看 1989 课程案例' : 'Open Built-in 1989 Case Study'}</span>
-          </button>
-
+        <div className="flex items-center gap-2">
           {!showTrackC && (
             <button
               type="button"
               onClick={onShowTrackC}
-              className="px-3 py-1.5 rounded-md border border-white/10 hover:border-white/25 text-xs text-[#9CA3AF] hover:text-[#F2F1EE] flex items-center gap-1 transition-colors"
+              className="px-3 py-1.5 rounded-md border border-white/10 hover:border-white/25 text-xs text-[#9CA3AF] hover:text-[#F2F1EE] flex items-center gap-1"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>{lang === 'zh' ? '添加第三首对比' : 'Add Comparison Track'}</span>
+              <span>{lang === 'zh' ? '添加第三首对比' : 'Add Third Track'}</span>
             </button>
           )}
-
           {(tracks.A || tracks.B || tracks.C) && (
             <button
               type="button"
               onClick={onClearAll}
-              className="px-3 py-1.5 rounded-md text-xs text-[#9CA3AF] hover:text-[#D4894A] transition-colors"
+              className="px-3 py-1.5 rounded-md text-xs text-[#9CA3AF] hover:text-[#D4894A]"
             >
-              {lang === 'zh' ? '清空项目' : 'Clear Project'}
+              {lang === 'zh' ? '清空项目' : 'Clear'}
             </button>
           )}
         </div>
       </div>
 
-      {/* Upload Grid */}
       <div className={`grid grid-cols-1 gap-4 ${showTrackC ? 'lg:grid-cols-3' : 'md:grid-cols-2'}`}>
         <TrackDropSlot
           slot="A"
@@ -255,54 +252,38 @@ export const UploadDeck: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-        <div className="text-xs text-[#6B7280] flex items-center gap-2">
-          <Music2 className="w-3.5 h-3.5 text-[#9CA3AF]" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-xs text-[#9CA3AF] cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={includeStems}
+            onChange={(e) => setIncludeStems(e.target.checked)}
+            className="accent-[#C8A977]"
+          />
           <span>
-            {!backendOnline
-              ? lang === 'zh'
-                ? 'FastAPI 后端未连接，请先运行 npm start 启动前后端。'
-                : 'Backend offline. Run npm start to connect the MIR engine.'
-              : hasTwo
-                ? lang === 'zh'
-                  ? '两首真实录音已就绪；勾选右侧可同时分离人声与伴奏。'
-                  : 'Tracks ready. Optionally include Demucs stem separation before analyzing.'
-                : lang === 'zh'
-                  ? '请至少上传 Track A 与 Track B 两首歌曲。'
-                  : 'Upload both Track A and Track B to begin dual-song comparison.'}
+            {lang === 'zh'
+              ? '优先运行 Demucs 人声/伴奏分离（推荐，显著提高主唱旋律与和弦准确度）'
+              : 'Run Demucs vocal & instrumental separation first (Recommended for clean melody & chords)'}
           </span>
-        </div>
+        </label>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-[#9CA3AF] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={includeStems}
-              onChange={(e) => setIncludeStems(e.target.checked)}
-              className="accent-[#C8A977]"
-            />
-            <span>{lang === 'zh' ? '同时运行 Demucs 人声/伴奏分离（默认开启）' : 'Include Demucs stem separation (Default ON)'}</span>
-          </label>
-
-          <button
-            type="button"
-            disabled={!hasTwo || analyzing || !backendOnline}
-            onClick={() => onAnalyze(false, includeStems)}
-            className="px-6 py-2.5 rounded-lg bg-[#C8A977] hover:bg-[#d5b889] disabled:opacity-35 text-[#0E1013] text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>
-              {analyzing
-                ? lang === 'zh'
-                  ? '正在分析音频...'
-                  : 'Analyzing Music...'
-                : lang === 'zh'
-                  ? 'Analyze Music · 开始分析'
-                  : 'Analyze Music'}
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={!hasTwo || analyzing || !backendOnline}
+          onClick={() => onAnalyze(false, includeStems)}
+          className="px-6 py-2.5 rounded-lg bg-[#C8A977] hover:bg-[#d5b889] disabled:opacity-35 text-[#0E1013] text-xs sm:text-sm font-medium flex items-center gap-2 transition-colors"
+        >
+          <Sparkles className="w-4 h-4" />
+          <span>
+            {analyzing
+              ? lang === 'zh'
+                ? '正在分析与检索...'
+                : 'Analyzing & Discovering...'
+              : lang === 'zh'
+                ? 'Analyze & Discover · 分析与溯源'
+                : 'Analyze & Discover'}
+          </span>
+        </button>
       </div>
     </section>
   );

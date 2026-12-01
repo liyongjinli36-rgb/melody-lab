@@ -333,7 +333,7 @@ export const MelodyHarmonyTab: React.FC<Props> = ({ tracks, job, onUpdateJobTrac
                   />
                   <div className="flex items-center justify-between text-[11px] font-mono-tabular">
                     <span className="text-[#C8A977]">{ch.roman}</span>
-                    <span className="text-[#6B7280]">{Math.round(ch.confidence * 100)}%</span>
+                    <span className="text-[#6B7280]">{Math.round(ch.templateMatch * 100)}%</span>
                   </div>
                 </div>
               ))}
