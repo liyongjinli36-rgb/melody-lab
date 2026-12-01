@@ -1,39 +1,31 @@
+"""
+Two-Stage Music Alignment Engine:
+  Stage 1: Robust Cover Song Identification (Serrà Qmax / Mutual k-NN CRP across 12 chromatic shifts)
+           to locate shared musical sections independently of duration ratios or section ordering.
+  Stage 2: High-resolution (10 fps = 0.10s) fair-weight constrained DTW inside each matched
+           segment using CQT chroma + onset flux (+ separated vocal envelope when available) to
+           produce accurate fine-grained time mappings without skip-frame path collapse.
+"""
+
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import librosa
 import numpy as np
 
+from backend.services.csi import extract_chroma_frames, run_csi_analysis
+
 PITCH_CLASSES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
-
-def _extract_chroma_frames(audio_path: Path, sr: int = 16000, hop_length: int = 6400) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
-    """
-    Extracts smoothed 12-bin L2-normalized CQT chroma at 2.5 fps (0.4s/frame)
-    along with frame timestamps and RMS energy mask.
-    """
-    y, _ = librosa.load(str(audio_path), sr=sr, mono=True)
-    duration = float(librosa.get_duration(y=y, sr=sr))
-    chroma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=hop_length)
-    rms = librosa.feature.rms(y=y, hop_length=hop_length)[0]
-
-    # Temporal smoothing (3 frames = 1.2s) stabilizes harmonic alignment against transients
-    kernel = np.array([0.25, 0.5, 0.25], dtype=float)
-    chroma_sm = np.vstack([np.convolve(chroma[i], kernel, mode="same") for i in range(12)])
-
-    norms = np.linalg.norm(chroma_sm, axis=0, keepdims=True) + 1e-8
-    chroma_unit = chroma_sm / norms
-
-    n_frames = min(chroma_unit.shape[1], len(rms))
-    times = librosa.frames_to_time(np.arange(n_frames), sr=sr, hop_length=hop_length)
-    return chroma_unit[:, :n_frames], times, rms[:n_frames], duration
-
-
-def _signed_shift(shift: int) -> int:
-    s = shift % 12
-    return s - 12 if s > 6 else s
+# Fair Sakoe-Chiba / Itakura-style weights:
+# Cost of crossing 1 unit in A and 1 unit in B via [1,1] (1.0) matches
+# the Manhattan-normalized base weight of [2,1] or [1,2] (1.5 -> lightly penalized to 2.1 + 0.06
+# so diagonal [1,1] wins on steady tempo and skip moves occur only when genuinely needed).
+FAIR_STEP_SIGMA = np.array([[1, 1], [2, 1], [1, 2]])
+FAIR_WEIGHTS_MUL = np.array([1.0, 2.1, 2.1], dtype=float)
+FAIR_WEIGHTS_ADD = np.array([0.0, 0.06, 0.06], dtype=float)
 
 
 def _pool_similarity_matrix(
@@ -46,7 +38,7 @@ def _pool_similarity_matrix(
     """Pools a real frame similarity matrix into compact canvas-ready grids without distorting values."""
     r_len, c_len = sim_mat.shape
     if r_len == 0 or c_len == 0:
-        return {"rows": [], "cols": [], "values": []}
+        return {"timesRow": [], "timesCol": [], "values": []}
     nr = min(max_rows, r_len)
     nc = min(max_cols, c_len)
     r_edges = np.linspace(0, r_len, nr + 1, dtype=int)
@@ -71,6 +63,20 @@ def _pool_similarity_matrix(
     return {"timesRow": row_times, "timesCol": col_times, "values": values}
 
 
+def _union_interval_duration(ranges: List[Tuple[float, float]]) -> float:
+    if not ranges:
+        return 0.0
+    merged: List[List[float]] = []
+    for s, e in sorted(ranges):
+        if e <= s:
+            continue
+        if merged and s <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    return sum(e - s for s, e in merged)
+
+
 def _compute_unmatched_ranges(duration: float, matched_ranges: List[Tuple[float, float]]) -> List[Dict[str, float]]:
     if duration <= 0.1:
         return []
@@ -91,179 +97,180 @@ def _compute_unmatched_ranges(duration: float, matched_ranges: List[Tuple[float,
     return unmatched
 
 
-def align_audio_tracks(audio_a_path: Path, audio_b_path: Path) -> Dict[str, Any]:
+def _align_segment_fine(
+    audio_a_path: Path,
+    audio_b_path: Path,
+    seg: Dict[str, Any],
+    best_shift: int,
+    vocal_a_path: Optional[Path] = None,
+    vocal_b_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     """
-    Performs transposition-invariant music alignment across all 12 chromatic shifts
-    using CQT chroma cosine distance + constrained DTW (supports subsequence clips).
-    Identifies contiguous high-confidence matched phrase segments without forcing
-    unrelated songs into fake alignment.
+    Stage-2 fine alignment inside a single matched segment using 10 fps (0.10s)
+    CQT chroma + onset envelope (+ separated vocal onset flux when available)
+    and fair-weight constrained DTW.
     """
-    ch_a, t_a, rms_a, dur_a = _extract_chroma_frames(audio_a_path)
-    ch_b, t_b, rms_b, dur_b = _extract_chroma_frames(audio_b_path)
+    sr = 16000
+    hop = 1600  # 10 fps = 0.10s frame precision
+    start_a, end_a = float(seg["startA"]), float(seg["endA"])
+    start_b, end_b = float(seg["startB"]), float(seg["endB"])
+    dur_a = max(1.0, end_a - start_a)
+    dur_b = max(1.0, end_b - start_b)
 
-    if ch_a.shape[1] < 6 or ch_b.shape[1] < 6:
+    ya, _ = librosa.load(str(audio_a_path), sr=sr, mono=True, offset=start_a, duration=dur_a)
+    yb, _ = librosa.load(str(audio_b_path), sr=sr, mono=True, offset=start_b, duration=dur_b)
+    if len(ya) < sr or len(yb) < sr:
         return {
-            "bestShiftSemitones": 0,
-            "bestShiftScore": 0.0,
-            "shiftMargin": 0.0,
-            "shiftScores": [],
-            "matchedSegments": [],
-            "phraseWindows": [],
-            "unmatchedSegmentsA": [],
-            "unmatchedSegmentsB": [],
-            "timeMap": [],
-            "localSimilarityCurve": [],
-            "crossSimilarityMatrix": {"timesRow": [], "timesCol": [], "values": []},
-            "selfSimilarityA": {"timesRow": [], "timesCol": [], "values": []},
-            "selfSimilarityB": {"timesRow": [], "timesCol": [], "values": []},
-            "matchedDurationA": 0.0,
-            "matchedDurationB": 0.0,
-            "coverageA": 0.0,
-            "coverageB": 0.0,
-            "meanMatchedChroma": 0.0,
-            "alignmentQuality": "weak",
-            "limitations": "Audio duration too short for reliable structural/harmonic alignment.",
+            "fineTimeMap": [
+                {"tA": round(start_a, 2), "tB": round(start_b, 2)},
+                {"tA": round(end_a, 2), "tB": round(end_b, 2)},
+            ],
+            "fineDiagRatio": 1.0,
+            "diag11": 0,
+            "step21": 0,
+            "step12": 0,
         }
 
-    # Active non-silent thresholds (10% of median active RMS)
-    med_a = float(np.median(rms_a[rms_a > 1e-5])) if np.any(rms_a > 1e-5) else 0.0
-    med_b = float(np.median(rms_b[rms_b > 1e-5])) if np.any(rms_b > 1e-5) else 0.0
-    active_a = rms_a > (0.12 * med_a)
-    active_b = rms_b > (0.12 * med_b)
+    ca = librosa.feature.chroma_cqt(y=ya, sr=sr, hop_length=hop)
+    cb = librosa.feature.chroma_cqt(y=yb, sr=sr, hop_length=hop)
+    cb = np.roll(cb, shift=(12 + best_shift) % 12, axis=0)
+    ca = ca / (np.linalg.norm(ca, axis=0, keepdims=True) + 1e-8)
+    cb = cb / (np.linalg.norm(cb, axis=0, keepdims=True) + 1e-8)
 
-    # Support subsequence matching when one audio clip is substantially shorter (< 0.7x)
-    len_ratio = min(dur_a, dur_b) / max(0.1, max(dur_a, dur_b))
-    use_subseq = len_ratio < 0.72
-    swap_for_subseq = use_subseq and (ch_a.shape[1] > ch_b.shape[1])
+    onset_src_a = ya
+    onset_src_b = yb
+    if vocal_a_path and vocal_a_path.exists() and vocal_b_path and vocal_b_path.exists():
+        try:
+            yva, _ = librosa.load(str(vocal_a_path), sr=sr, mono=True, offset=start_a, duration=dur_a)
+            yvb, _ = librosa.load(str(vocal_b_path), sr=sr, mono=True, offset=start_b, duration=dur_b)
+            if len(yva) > sr and len(yvb) > sr:
+                onset_src_a = 0.55 * yva + 0.45 * ya[: len(yva)]
+                onset_src_b = 0.55 * yvb + 0.45 * yb[: len(yvb)]
+        except Exception:
+            pass
 
-    shift_results: List[Dict[str, Any]] = []
-    best_entry: Dict[str, Any] | None = None
+    oa = librosa.onset.onset_strength(y=onset_src_a, sr=sr, hop_length=hop)
+    ob = librosa.onset.onset_strength(y=onset_src_b, sr=sr, hop_length=hop)
+    na = min(ca.shape[1], len(oa))
+    nb = min(cb.shape[1], len(ob))
+    ca, oa = ca[:, :na], oa[:na]
+    cb, ob = cb[:, :nb], ob[:nb]
 
-    step_sigma = np.array([[1, 1], [2, 1], [1, 2]])
-
-    for shift in range(12):
-        # Rolling ch_b upward by `shift` brings Track B into Track A's pitch space:
-        # Pitch_B + signed_shift(shift) == Pitch_A
-        ch_b_rolled = np.roll(ch_b, shift=shift, axis=0)
-
-        if swap_for_subseq:
-            # Query = ch_b_rolled (shorter), Reference = ch_a (longer)
-            sim_mat = np.clip(ch_b_rolled.T @ ch_a, 0.0, 1.0)
-            cost_mat = 1.0 - sim_mat
-            D, wp = librosa.sequence.dtw(C=cost_mat, step_sizes_sigma=step_sigma, subseq=True)
-            # wp is list of (idx_b, idx_a) in reverse chronological order
-            pairs = [(int(a_i), int(b_i)) for b_i, a_i in reversed(wp)]
-        else:
-            sim_mat = np.clip(ch_a.T @ ch_b_rolled, 0.0, 1.0)
-            cost_mat = 1.0 - sim_mat
-            D, wp = librosa.sequence.dtw(C=cost_mat, step_sizes_sigma=step_sigma, subseq=use_subseq)
-            pairs = [(int(a_i), int(b_i)) for a_i, b_i in reversed(wp)]
-
-        path_sims = np.array(
-            [float(np.dot(ch_a[:, i], ch_b_rolled[:, j])) for i, j in pairs],
-            dtype=float,
-        )
-        # Weight by active frames
-        valid_mask = np.array([bool(active_a[i] and active_b[j]) for i, j in pairs], dtype=bool)
-        if np.any(valid_mask):
-            mean_sim = float(np.mean(path_sims[valid_mask]))
-            # Emphasize strong phrase regions (top 50% active frames) for transposition discrimination
-            top_k = max(1, int(np.sum(valid_mask) * 0.5))
-            peak_sim = float(np.mean(np.sort(path_sims[valid_mask])[-top_k:]))
-        else:
-            mean_sim = 0.0
-            peak_sim = 0.0
-
-        score_comb = 0.5 * mean_sim + 0.5 * peak_sim
-        entry = {
-            "shift": _signed_shift(shift),
-            "meanPathChroma": round(mean_sim, 4),
-            "peakPathChroma": round(peak_sim, 4),
-            "score": round(score_comb, 4),
-            "pairs": pairs,
-            "pathSims": path_sims,
-            "validMask": valid_mask,
+    if na < 6 or nb < 6:
+        return {
+            "fineTimeMap": [
+                {"tA": round(start_a, 2), "tB": round(start_b, 2)},
+                {"tA": round(end_a, 2), "tB": round(end_b, 2)},
+            ],
+            "fineDiagRatio": 1.0,
+            "diag11": 0,
+            "step21": 0,
+            "step12": 0,
         }
-        shift_results.append(
-            {
-                "shiftSemitones": entry["shift"],
-                "meanPathChroma": entry["meanPathChroma"],
-                "peakPathChroma": entry["peakPathChroma"],
-                "score": entry["score"],
-            }
-        )
-        if best_entry is None or entry["score"] > best_entry["score"]:
-            best_entry = entry
 
-    assert best_entry is not None
-    pairs = best_entry["pairs"]
-    path_sims = best_entry["pathSims"]
-    valid_mask = best_entry["validMask"]
+    oa_norm = oa / (np.max(oa) + 1e-6)
+    ob_norm = ob / (np.max(ob) + 1e-6)
+    chroma_cost = 1.0 - np.clip(ca.T @ cb, 0.0, 1.0)
+    onset_cost = np.abs(oa_norm[:, None] - ob_norm[None, :])
+    cost_mat = 0.84 * chroma_cost + 0.16 * onset_cost
 
-    # Smooth path similarity over ~4.4s (11 frames at 2.5 fps) to find coherent musical phrases
-    win = np.ones(11, dtype=float) / 11.0
-    smooth_sims = np.convolve(path_sims, win, mode="same")
+    _, wp = librosa.sequence.dtw(
+        C=cost_mat,
+        step_sizes_sigma=FAIR_STEP_SIGMA,
+        weights_mul=FAIR_WEIGHTS_MUL,
+        weights_add=FAIR_WEIGHTS_ADD,
+        subseq=False,
+    )
+    pairs = [(int(i), int(j)) for i, j in reversed(wp)]
 
-    # Also penalize pathological warping stretches (> 2.2x local slope) or silent intros/outros
-    match_threshold = 0.78
-    is_matched_step = (smooth_sims >= match_threshold) & valid_mask
+    d11 = d21 = d12 = 0
+    for k in range(len(pairs) - 1):
+        di = pairs[k + 1][0] - pairs[k][0]
+        dj = pairs[k + 1][1] - pairs[k][1]
+        if di == 1 and dj == 1:
+            d11 += 1
+        elif di == 2 and dj == 1:
+            d21 += 1
+        elif di == 1 and dj == 2:
+            d12 += 1
 
-    raw_segments: List[Tuple[int, int]] = []
-    in_seg = False
-    seg_start = 0
-    for idx, ok in enumerate(is_matched_step):
-        if ok and not in_seg:
-            in_seg = True
-            seg_start = idx
-        elif not ok and in_seg:
-            in_seg = False
-            raw_segments.append((seg_start, idx - 1))
-    if in_seg:
-        raw_segments.append((seg_start, len(is_matched_step) - 1))
+    ta_grid = start_a + (np.arange(na) * (hop / sr))
+    tb_grid = start_b + (np.arange(nb) * (hop / sr))
 
-    # Merge tiny gaps <= 2.0s and keep segments >= 6.0s in Track A and Track B
-    merged_segments: List[Tuple[int, int]] = []
-    for s, e in raw_segments:
-        if merged_segments:
-            prev_s, prev_e = merged_segments[-1]
-            gap_a = t_a[pairs[s][0]] - t_a[pairs[prev_e][0]]
-            gap_b = t_b[pairs[s][1]] - t_b[pairs[prev_e][1]]
-            if 0.0 <= gap_a <= 2.4 and 0.0 <= gap_b <= 2.4:
-                merged_segments[-1] = (prev_s, e)
-                continue
-        merged_segments.append((s, e))
+    stride = max(1, len(pairs) // max(20, int(dur_a * 4)))  # ~0.25s stored knots cleanly
+    fine_map = [
+        {"tA": round(float(ta_grid[i]), 2), "tB": round(float(tb_grid[j]), 2)}
+        for i, j in pairs[::stride]
+    ]
+    last_i, last_j = pairs[-1]
+    if not fine_map or fine_map[-1]["tA"] < round(float(ta_grid[last_i]), 2):
+        fine_map.append({"tA": round(float(ta_grid[last_i]), 2), "tB": round(float(tb_grid[last_j]), 2)})
 
+    fine_chroma = float(np.mean([1.0 - chroma_cost[i, j] for i, j in pairs]))
+    return {
+        "fineTimeMap": fine_map,
+        "fineChromaScore": round(fine_chroma, 3),
+        "fineDiagRatio": round(d11 / max(1, d11 + d21 + d12), 3),
+        "diag11": d11,
+        "step21": d21,
+        "step12": d12,
+    }
+
+
+def align_audio_tracks(
+    audio_a_path: Path,
+    audio_b_path: Path,
+    vocal_a_path: Optional[Path] = None,
+    vocal_b_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """
+    Two-stage music alignment & cover identification:
+      1. Coarse CSI stage (Serrà Qmax / Mutual k-NN CRP / OTI) finds transposition & matched local sections.
+      2. Fine alignment stage (0.10s CQT + onset + fair DTW weights) builds independent fineTimeMaps per section.
+    """
+    ch_a, t_a, _, dur_a = extract_chroma_frames(audio_a_path)
+    ch_b, t_b, _, dur_b = extract_chroma_frames(audio_b_path)
+
+    csi = run_csi_analysis(
+        audio_a_path,
+        audio_b_path,
+        ch_a=ch_a,
+        t_a=t_a,
+        dur_a=dur_a,
+        ch_b=ch_b,
+        t_b=t_b,
+        dur_b=dur_b,
+    )
+
+    best_shift = int(csi["bestShiftSemitones"])
+    csi_status = csi["csiStatus"]
+    coarse_segments = csi["segments"]
+
+    # Stage 2: High-resolution fine alignment per matched segment
     matched_segments: List[Dict[str, Any]] = []
-    for s_idx, e_idx in merged_segments:
-        i0, j0 = pairs[s_idx]
-        i1, j1 = pairs[e_idx]
-        start_a, end_a = float(t_a[i0]), float(t_a[i1])
-        start_b, end_b = float(t_b[j0]), float(t_b[j1])
-        dur_seg_a = end_a - start_a
-        dur_seg_b = end_b - start_b
-        if dur_seg_a < 6.0 or dur_seg_b < 6.0:
-            continue
-        seg_ratio = dur_seg_a / max(0.1, dur_seg_b)
-        if seg_ratio < 0.65 or seg_ratio > 1.55:
-            continue
-        seg_sim = float(np.mean(path_sims[s_idx : e_idx + 1]))
-        matched_segments.append(
-            {
-                "id": f"seg_{len(matched_segments) + 1}",
-                "label": f"Matched Phrase {len(matched_segments) + 1}",
-                "startA": round(start_a, 2),
-                "endA": round(end_a, 2),
-                "startB": round(start_b, 2),
-                "endB": round(end_b, 2),
-                "durationA": round(dur_seg_a, 2),
-                "durationB": round(dur_seg_b, 2),
-                "chromaScore": round(seg_sim, 3),
-                "manual": False,
-            }
+    fine_d11 = fine_d21 = fine_d12 = 0
+    for seg in coarse_segments:
+        fine = _align_segment_fine(
+            audio_a_path,
+            audio_b_path,
+            seg,
+            best_shift,
+            vocal_a_path=vocal_a_path,
+            vocal_b_path=vocal_b_path,
         )
+        fine_d11 += fine["diag11"]
+        fine_d21 += fine["step21"]
+        fine_d12 += fine["step12"]
+        seg_clean = {k: v for k, v in seg.items() if k != "coarsePairs"}
+        seg_clean["fineTimeMap"] = fine["fineTimeMap"]
+        seg_clean["fineDiagRatio"] = fine["fineDiagRatio"]
+        if "fineChromaScore" in fine:
+            seg_clean["fineChromaScore"] = fine["fineChromaScore"]
+        matched_segments.append(seg_clean)
 
-    matched_dur_a = sum(s["durationA"] for s in matched_segments)
-    matched_dur_b = sum(s["durationB"] for s in matched_segments)
+    # Separate non-overlapping duration coverage A vs B
+    matched_dur_a = _union_interval_duration([(s["startA"], s["endA"]) for s in matched_segments])
+    matched_dur_b = _union_interval_duration([(s["startB"], s["endB"]) for s in matched_segments])
     coverage_a = round(min(1.0, matched_dur_a / max(1.0, dur_a)), 3)
     coverage_b = round(min(1.0, matched_dur_b / max(1.0, dur_b)), 3)
 
@@ -271,129 +278,155 @@ def align_audio_tracks(audio_a_path: Path, audio_b_path: Path) -> Dict[str, Any]
         round(
             float(
                 sum(s["chromaScore"] * s["durationA"] for s in matched_segments)
-                / max(1.0, matched_dur_a)
+                / max(1.0, sum(s["durationA"] for s in matched_segments))
             ),
             3,
         )
         if matched_segments
-        else round(best_entry["meanPathChroma"], 3)
+        else 0.0
     )
 
-    # Measure how distinctly the winning transposition beats the second-best transposition
-    sorted_shifts = sorted(shift_results, key=lambda x: x["score"], reverse=True)
-    shift_margin = round(sorted_shifts[0]["score"] - sorted_shifts[1]["score"], 4) if len(sorted_shifts) > 1 else 0.0
+    # Global representative timeMap built from concatenated primary sorted fineTimeMaps
+    # (Segment-scoped melody & harmony evaluation uses each segment's own `fineTimeMap`)
+    global_time_map: List[Dict[str, float]] = []
+    last_ta_global = -1.0
+    for seg in sorted(matched_segments, key=lambda x: x["startA"]):
+        if seg["startA"] <= last_ta_global - 1.0:
+            # Skip overlapping repeat occurrences when building A->B global playback cursor
+            continue
+        for pt in seg.get("fineTimeMap", []):
+            if pt["tA"] > last_ta_global:
+                global_time_map.append(pt)
+                last_ta_global = pt["tA"]
 
-    # Downsampled monotonic time map A -> B (every ~2s along warping path)
-    stride = max(1, len(pairs) // 160)
-    time_map = [
-        {"tA": round(float(t_a[i]), 2), "tB": round(float(t_b[j]), 2)}
-        for i, j in pairs[::stride]
-    ]
-
-    # Split long matched segments into ~16s auditionable phrase windows for player & remix
+    # Phrase windows (~16s audition slices) preserving repeated one-to-many chorus links
     phrase_windows: List[Dict[str, Any]] = []
     for seg in matched_segments:
+        fmap = seg.get("fineTimeMap", [])
         if seg["durationA"] <= 24.0:
-            phrase_windows.append({**seg, "id": f"phr_{len(phrase_windows) + 1}", "label": f"Phrase {len(phrase_windows) + 1}"})
+            phrase_windows.append(
+                {
+                    "id": f"phr_{len(phrase_windows) + 1}",
+                    "label": seg["label"],
+                    "occurrenceIndex": seg.get("occurrenceIndex", 1),
+                    "startA": seg["startA"],
+                    "endA": seg["endA"],
+                    "startB": seg["startB"],
+                    "endB": seg["endB"],
+                    "durationA": seg["durationA"],
+                    "durationB": seg["durationB"],
+                    "chromaScore": seg["chromaScore"],
+                    "manual": False,
+                }
+            )
         else:
-            # Slice into ~16s sub-phrases mapped via time_map
             cur_a = seg["startA"]
             while cur_a + 8.0 < seg["endA"]:
                 end_a = min(seg["endA"], cur_a + 16.0)
                 if seg["endA"] - end_a < 6.0:
                     end_a = seg["endA"]
-                # Interpolate corresponding startB and endB from path pairs
-                b_starts = [t_b[j] for i, j in pairs if t_a[i] >= cur_a]
-                b_ends = [t_b[j] for i, j in pairs if t_a[i] <= end_a]
-                if b_starts and b_ends:
-                    sb = float(b_starts[0])
-                    eb = float(b_ends[-1])
-                    if eb - sb >= 6.0:
-                        phrase_windows.append(
-                            {
-                                "id": f"phr_{len(phrase_windows) + 1}",
-                                "label": f"Phrase {len(phrase_windows) + 1}",
-                                "startA": round(cur_a, 2),
-                                "endA": round(end_a, 2),
-                                "startB": round(sb, 2),
-                                "endB": round(eb, 2),
-                                "durationA": round(end_a - cur_a, 2),
-                                "durationB": round(eb - sb, 2),
-                                "chromaScore": seg["chromaScore"],
-                                "manual": False,
-                            }
-                        )
+                sb = _interp_b(cur_a, fmap, seg["startB"])
+                eb = _interp_b(end_a, fmap, seg["endB"])
+                if eb - sb >= 5.0:
+                    phrase_windows.append(
+                        {
+                            "id": f"phr_{len(phrase_windows) + 1}",
+                            "label": f"Phrase {len(phrase_windows) + 1}" + (f" (#{seg.get('occurrenceIndex', 1)})" if seg.get("occurrenceIndex", 1) > 1 else ""),
+                            "occurrenceIndex": seg.get("occurrenceIndex", 1),
+                            "startA": round(cur_a, 2),
+                            "endA": round(end_a, 2),
+                            "startB": round(sb, 2),
+                            "endB": round(eb, 2),
+                            "durationA": round(end_a - cur_a, 2),
+                            "durationB": round(eb - sb, 2),
+                            "chromaScore": seg["chromaScore"],
+                            "manual": False,
+                        }
+                    )
                 if end_a >= seg["endA"]:
                     break
                 cur_a = end_a
 
-    if matched_segments and (coverage_a >= 0.50 or coverage_b >= 0.50) and mean_matched_chroma >= 0.85:
-        quality = "strong"
-    elif matched_segments and (coverage_a >= 0.25 or coverage_b >= 0.25) and mean_matched_chroma >= 0.80:
-        quality = "partial"
-    else:
-        quality = "weak"
-
-    # Real cross-similarity & self-similarity matrices from CQT chroma (no synthetic patterns)
-    best_raw_shift = (12 + int(best_entry["shift"])) % 12
-    ch_b_best = np.roll(ch_b, shift=best_raw_shift, axis=0)
-    cross_mat = np.clip(ch_a.T @ ch_b_best, 0.0, 1.0)
+    # Matrices from real 2.5 fps CQT chroma (with optimal shift applied to B for Cross-Similarity)
+    ch_b_rolled = csi.get("chBRolled", np.roll(ch_b, shift=(12 + best_shift) % 12, axis=0))
+    cross_mat = np.clip(ch_a.T @ ch_b_rolled, 0.0, 1.0)
     ssm_a = np.clip(ch_a.T @ ch_a, 0.0, 1.0)
     ssm_b = np.clip(ch_b.T @ ch_b, 0.0, 1.0)
-
     cross_matrix_pooled = _pool_similarity_matrix(cross_mat, t_a, t_b, max_rows=46, max_cols=46)
     ssm_a_pooled = _pool_similarity_matrix(ssm_a, t_a, t_a, max_rows=36, max_cols=36)
     ssm_b_pooled = _pool_similarity_matrix(ssm_b, t_b, t_b, max_rows=36, max_cols=36)
 
-    # Unmatched time spans for both recordings
     unmatched_a = _compute_unmatched_ranges(dur_a, [(s["startA"], s["endA"]) for s in matched_segments])
     unmatched_b = _compute_unmatched_ranges(dur_b, [(s["startB"], s["endB"]) for s in matched_segments])
 
-    # Local chroma curve sampled every ~4s along Track A's timeline
+    # Local chroma curve sampled every ~3.6s along Track A using best segment correspondence at that moment
     local_curve: List[Dict[str, Any]] = []
-    if len(pairs) > 0:
-        step_frames = max(4, int(round(3.6 / 0.4)))
-        idx_a_to_sims: Dict[int, List[Tuple[int, float]]] = {}
-        for idx_p, (i_a, i_b) in enumerate(pairs):
-            idx_a_to_sims.setdefault(i_a, []).append((i_b, float(path_sims[idx_p])))
-        for i_a in range(0, len(t_a), step_frames):
-            w_sims = [
-                val
-                for k in range(i_a, min(len(t_a), i_a + step_frames))
-                for _, val in idx_a_to_sims.get(k, [])
-            ]
-            j_vals = [
-                j
-                for k in range(i_a, min(len(t_a), i_a + step_frames))
-                for j, _ in idx_a_to_sims.get(k, [])
-            ]
-            t_cur = float(t_a[i_a])
-            t_b_cur = float(t_b[int(np.median(j_vals))]) if j_vals else 0.0
-            in_seg = any(s["startA"] <= t_cur <= s["endA"] for s in matched_segments)
-            local_curve.append(
-                {
-                    "tA": round(t_cur, 2),
-                    "tB": round(t_b_cur, 2),
-                    "chromaSim": round(float(np.mean(w_sims)), 3) if w_sims else 0.0,
-                    "inMatchedSegment": in_seg,
-                }
-            )
+    step_sec = 3.6
+    cur = 0.0
+    while cur < dur_a:
+        covering_segs = [s for s in matched_segments if s["startA"] <= cur <= s["endA"]]
+        if covering_segs:
+            best_seg = max(covering_segs, key=lambda x: x["chromaScore"])
+            tb_val = _interp_b(cur, best_seg.get("fineTimeMap", []), best_seg["startB"])
+            idx_a = int(np.argmin(np.abs(t_a - cur)))
+            idx_b = int(np.argmin(np.abs(t_b - tb_val)))
+            c_sim = float(cross_mat[idx_a, idx_b])
+            in_seg = True
+        else:
+            tb_val = round(min(dur_b, cur), 2)
+            c_sim = 0.0
+            in_seg = False
+        local_curve.append(
+            {
+                "tA": round(cur, 2),
+                "tB": round(tb_val, 2),
+                "chromaSim": round(c_sim, 3),
+                "inMatchedSegment": in_seg,
+            }
+        )
+        cur += step_sec
+
+    if csi_status == "strong_shared_material" and matched_segments:
+        quality = "strong"
+    elif csi_status == "partial_shared_material" and matched_segments:
+        quality = "partial"
+    else:
+        quality = "weak"
+
+    sorted_q = sorted((s["qmaxNorm"] for s in csi["shiftScores"]), reverse=True)
+    shift_margin = round(sorted_q[0] - sorted_q[1], 4) if len(sorted_q) > 1 else 0.0
+    fine_tot = fine_d11 + fine_d21 + fine_d12
 
     return {
-        "bestShiftSemitones": int(best_entry["shift"]),
+        "bestShiftSemitones": best_shift,
         "bestShiftNote": (
-            f"Track B shifted by {best_entry['shift']:+d} semitones aligns best with Track A."
-            if best_entry["shift"] != 0
+            f"Track B shifted by {best_shift:+d} semitones aligns best under Serrà Qmax CSI."
+            if best_shift != 0
             else "Track A and Track B align best at 0 semitones difference (same pitch center)."
         ),
-        "bestShiftScore": best_entry["score"],
+        "bestShiftScore": round(float(csi["qmaxNorm"]), 4),
         "shiftMargin": shift_margin,
-        "shiftScores": shift_results,
+        "shiftScores": csi["shiftScores"],
+        "csiSummary": {
+            "method": "Serrà (2009) Mutual k-NN CRP + Smith-Waterman Qmax (m=7 delay-embedded CQT) + 0.10s Fair-Weight Fine DTW",
+            "otiShift": csi["otiShift"],
+            "qmax": csi["qmax"],
+            "qmaxNorm": csi["qmaxNorm"],
+            "shiftZScore": csi["shiftZScore"],
+            "csiStatus": csi_status,
+        },
+        "pathDiagnostics": {
+            **csi["diagStats"],
+            "fineDiag11Steps": fine_d11,
+            "fineStep21Steps": fine_d21,
+            "fineStep12Steps": fine_d12,
+            "fineDiagRatio": round(fine_d11 / max(1, fine_tot), 3),
+        },
         "matchedSegments": matched_segments,
         "phraseWindows": phrase_windows,
         "unmatchedSegmentsA": unmatched_a,
         "unmatchedSegmentsB": unmatched_b,
-        "timeMap": time_map,
+        "timeMap": global_time_map,
         "localSimilarityCurve": local_curve,
         "crossSimilarityMatrix": cross_matrix_pooled,
         "selfSimilarityA": ssm_a_pooled,
@@ -405,7 +438,22 @@ def align_audio_tracks(audio_a_path: Path, audio_b_path: Path) -> Dict[str, Any]
         "meanMatchedChroma": mean_matched_chroma,
         "alignmentQuality": quality,
         "limitations": (
-            "Alignment searches 12 chromatic transpositions over CQT chroma using constrained DTW. "
-            "Coverage percentages show how much of Track A and Track B align harmonically; they do not prove identical melodies or historical copying."
+            "Stage 1 identifies shared musical sections via delay-embedded CRP + Smith-Waterman (independent of total length or Chorus repeats); "
+            "Stage 2 aligns each matched section at 0.10s resolution. Coverage A/B measures matched duration %, not song relatedness."
         ),
     }
+
+
+def _interp_b(time_a: float, fmap: List[Dict[str, float]], fallback: float = 0.0) -> float:
+    if not fmap:
+        return fallback
+    if time_a <= fmap[0]["tA"]:
+        return float(fmap[0]["tB"])
+    if time_a >= fmap[-1]["tA"]:
+        return float(fmap[-1]["tB"])
+    for i in range(len(fmap) - 1):
+        p0, p1 = fmap[i], fmap[i + 1]
+        if p0["tA"] <= time_a <= p1["tA"]:
+            span = max(1e-5, p1["tA"] - p0["tA"])
+            return float(p0["tB"] + ((time_a - p0["tA"]) / span) * (p1["tB"] - p0["tB"]))
+    return fallback

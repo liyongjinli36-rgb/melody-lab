@@ -69,12 +69,6 @@ export const OverviewTab: React.FC<Props> = ({
   const covAPct = Math.round(covA * 100);
   const covBPct = Math.round(covB * 100);
   const segCount = alignment?.matchedSegments?.length ?? 0;
-  const alignQualityLabelZh =
-    alignment?.alignmentQuality === 'strong'
-      ? '强对齐'
-      : alignment?.alignmentQuality === 'partial'
-        ? '部分对齐'
-        : '弱对齐';
 
   const melDim = comparison.dimensions.find((d) => d.id === 'melody_correspondence');
   const harmDim = comparison.dimensions.find((d) => d.id === 'harmony_correspondence');
@@ -154,33 +148,40 @@ export const OverviewTab: React.FC<Props> = ({
     if (dim.id === 'melody_correspondence') {
       const meanErr = dim.details?.meanSemitoneError;
       const overlap = dim.details?.validVocalCoverage;
+      const rawPct =
+        dim.details?.rawPitchAgreement !== null && dim.details?.rawPitchAgreement !== undefined
+          ? Math.round(dim.details.rawPitchAgreement * 100)
+          : null;
+      const relSegs = dim.details?.reliableSegmentCount ?? 0;
       const evFrames = dim.details?.evaluatedFrames ?? 0;
       const evNotes = dim.details?.evaluatedNotePairs ?? 0;
       const oct = dim.details?.octaveFoldSemitones ?? 0;
       const conclusion =
-        dim.status === 'insufficient_vocal_signal'
-          ? '至少有一首曲目缺少清晰可识别的主唱人声信号（例如纯伴奏或强打击乐），系统已留空此项以避免误导。'
-          : dim.status === 'no_aligned_segments'
-            ? '未找到连续对应的和声/结构区间，无法建立可靠的对齐旋律比对。'
-            : pct !== null && pct >= 72
-              ? `强人声音高对应：移调 ${shift >= 0 ? `+${shift}` : shift} 半音${oct !== 0 ? `并折叠 ${oct > 0 ? `+${oct}` : oct} 半音男女八度差` : ''}后，${pct}% 的有效人声帧落在 ±1.0 半音内。`
-              : pct !== null && pct >= 45
-                ? `中等/部分旋律对应（±1.0 半音人声音高一致率 ${pct}%）：颤音、装饰滑音或混音残留伴奏会压低逐帧重合度，需结合下方的音符事件与音程曲线查看。`
-                : `对齐后人声音高一致率较低（仅 ${pct ?? 0}% 在 ±1.0 半音内），两首歌的主唱旋律明显不同。`;
+        dim.status === 'suspended_low_alignment'
+          ? '上游音乐结构对齐未确认共享音乐材料，为防止在错位区间内产生误导性百分比，已自动暂停全曲旋律打分。'
+          : dim.status === 'insufficient_vocal_signal'
+            ? '至少有一首曲目缺少清晰可识别的主唱人声信号（例如纯伴奏或强打击乐），系统已留空此项以避免误导。'
+            : dim.status === 'no_aligned_segments'
+              ? '未找到连续对应的和声/结构区间，无法建立可靠的对齐旋律比对。'
+              : pct !== null && pct >= 72
+                ? `强人声音高对应：移调 ${shift >= 0 ? `+${shift}` : shift} 半音${oct !== 0 ? `并折叠 ${oct > 0 ? `+${oct}` : oct} 半音男女八度差` : ''}后，${pct}% 的有效人声帧落在 ±1.0 半音内。`
+                : pct !== null && pct >= 45
+                  ? `较清晰旋律对应（移调后 ±1.0 半音音高一致率 ${pct}%${rawPct !== null ? `，移调前仅 ${rawPct}%` : ''}）：局部颤音或伴奏残留会略微拉低逐帧重合度。`
+                  : `对齐后人声音高一致率较低（仅 ${pct ?? 0}% 在 ±1.0 半音内），两首歌的主唱旋律明显不同。`;
       const numeric =
         pct !== null && meanErr !== undefined && overlap !== undefined
-          ? `人声音高一致 (±1.0 st): ${pct}%（${evFrames} 帧）${noteEvPct !== null ? ` · 音符事件匹配: ${noteEvPct}%（${evNotes} 对）` : ''}${intervalPct !== null ? ` · 相对音程: ${intervalPct}%` : ''} · 误差: ${Number(meanErr).toFixed(2)} st · 重叠率: ${Math.round(Number(overlap) * 100)}%`
-          : `检测状态: ${dim.status === 'insufficient_vocal_signal' ? '主唱人声信号不足 (N/A)' : dim.status}`;
+          ? `${rawPct !== null ? `原始一致: ${rawPct}% → ` : ''}移调后一致 (±1.0 st): ${pct}%（${evFrames} 帧）${noteEvPct !== null ? ` · 音符事件: ${noteEvPct}%（${evNotes} 对）` : ''}${intervalPct !== null ? ` · 音程: ${intervalPct}%` : ''} · 可靠乐段: ${relSegs}/${segCount}`
+          : `检测状态: ${dim.status === 'suspended_low_alignment' ? '已暂停（对齐不足 · N/A）' : dim.status === 'insufficient_vocal_signal' ? '主唱人声信号不足 (N/A)' : dim.status}`;
       const musical =
         pct !== null
-          ? `在 ${segCount} 段对齐区间内对共同发声人声帧及对应音符事件逐一检验（见下文「Melody · 旋律」标签）。`
-          : '请确认两条音轨均包含主唱人声（建议开启 Demucs 人声分离）。';
+          ? `在 ${segCount} 段精细对齐区间（0.10s 映射）内对人声帧与音符事件逐一检验（见下文「旋律与局部相似度」标签）。`
+          : '请先确认上游 CSI 对齐成立且两条音轨包含主唱人声。';
       return {
         conclusion,
         numeric,
         musical,
-        method: '从分离人声（E2–A5）提取 pYIN F0 → 按 DTW 时间映射对齐 → 移调并折叠八度差 → 严格 ±1.0 半音帧一致率 + 音符事件与相对音程检验。',
-        limits: '人声音高一致率按 0.30s 帧比对，不同于逐字乐谱同分；颤音与滑音装饰自然拉低精确一致比例，请同时参考相对音程与局部曲线。',
+        method: '两阶段精细对齐（0.10s 映射）后，对比未移调原始音高、移调并折叠八度后的 ±1.0 半音人声一致率及音符事件/音程匹配。',
+        limits: '当上游 CSI 对齐未检出同源片段时暂停输出分数；人声音高一致率仍可能受颤音与伴奏渗漏影响。',
       };
     }
 
@@ -193,38 +194,48 @@ export const OverviewTab: React.FC<Props> = ({
       const exactCount = comparison.alignedChords.filter((c) => c.exactMatch).length;
       return {
         conclusion:
-          rMatch !== null && pct !== null
-            ? `旋律可以理解为哼唱线条，和弦则是背后的和声支撑。移调 ${shift >= 0 ? `+${shift}` : shift} 半音后，${rMatch}% 的窗口根音相同，但仅 ${pct}% 连同大/小/七和弦性质完全一致（不代表所有完整和弦都相同）。`
-            : '对齐区间内有效和弦窗口不足，无法评估和弦进行匹配度。',
+          dim.status === 'suspended_low_alignment'
+            ? '上游对齐未检出可信共享片段，已暂停全曲和弦进行对比。'
+            : rMatch !== null && pct !== null
+              ? `旋律是可哼唱的线条，和弦是背后的和声背景。按 0.10s 精细映射移调 ${shift >= 0 ? `+${shift}` : shift} 半音后，${rMatch}% 窗口根音一致，${pct}% 根音与和弦性质完全一致。`
+              : '对齐区间内有效和弦窗口不足，无法评估和弦进行匹配度。',
         numeric:
           rMatch !== null && pct !== null
             ? `根音一致: ${rMatch}% · 根音+性质完全一致: ${pct}% · 参与比对: ${countMatched} 窗口 · N.C.: A ${ncA}% / B ${ncB}%`
-            : `N.C. 占比: A ${ncA}% / B ${ncB}%`,
+            : `检测状态: ${dim.status === 'suspended_low_alignment' ? '已暂停（对齐不足 · N/A）' : `N.C. 占比 A ${ncA}% / B ${ncB}%`}`,
         musical:
           countMatched > 0
-            ? `在 ${countMatched} 个对齐节拍窗口中，${rootCount} 处根音相同、${exactCount} 处根音与性质全同（详见「Harmony · 和弦」连续时间轴）。`
+            ? `在 ${countMatched} 个对齐节拍窗口中，${rootCount} 处根音相同、${exactCount} 处根音与性质全同（详见「和声与和弦时间轴」）。`
             : '暂无可对比的对齐和弦窗口。',
-        method: '节拍同步 CQT 对照三和弦/七和弦/N.C. 模板（匹配度 < 0.58 记为 N.C.），移调后逐拍比对。',
-        limits: '模板识别难以区分斜杠转位低音与爵士延伸音；识别差异绝不直接等同于编曲者刻意替换和弦。',
+        method: '各匹配段内部 0.10s 精细映射 + 节拍同步 CQT 和弦模板比对（低于 0.58 记为 N.C.）。',
+        limits: '模板差异可能来自低音转位或混音杂音，绝不直接等同于编曲者刻意替换和弦。',
       };
     }
 
     if (dim.id === 'alignment_transposition') {
       const meanChr = alignment?.meanMatchedChroma?.toFixed(2) ?? '0.00';
+      const csiZ = alignment?.csiSummary?.shiftZScore ?? dim.csiZScore ?? 0;
+      const csiNorm = alignment?.csiSummary?.qmaxNorm ?? dim.csiQmaxNorm ?? 0;
       const segText =
         alignment?.matchedSegments
           ?.slice(0, 4)
           .map((s) => `${s.startA.toFixed(0)}–${s.endA.toFixed(0)}s ↔ ${s.startB.toFixed(0)}–${s.endB.toFixed(0)}s`)
-          .join('，') || '无 ≥6 秒连续匹配段';
+          .join('，') || '未检出连续匹配乐段';
+      const csiLabel =
+        alignment?.csiSummary?.csiStatus === 'strong_shared_material'
+          ? '强共享音乐材料（高概率同源/翻唱特征）'
+          : alignment?.csiSummary?.csiStatus === 'partial_shared_material'
+            ? '部分共享音乐材料'
+            : '未检出可靠共享音乐材料';
       return {
         conclusion:
           segCount > 0
-            ? `当 Track B 移调 ${shift >= 0 ? `+${shift}` : shift} 半音时达到最佳对齐，在 ${segCount} 个对应乐段中呈现${alignQualityLabelZh}：覆盖了 Track A 的 ${covAPct}% 与 Track B 的 ${covBPct}%（两者分开计算，避免短片段掩盖全曲差异）。`
-            : '对齐很弱：未找到连续 ≥ 6 秒且余弦相似度 ≥ 0.78 的匹配乐段。',
-        numeric: `最佳移调: ${shift >= 0 ? `+${shift}` : shift} 半音 · 覆盖率 A: ${covAPct}% · 覆盖率 B: ${covBPct}% · 匹配 Chroma: ${meanChr}`,
+            ? `作品同源判定：${csiLabel}（在 ${shift >= 0 ? `+${shift}` : shift} 半音下检出 ${segCount} 个对应乐段，显著度 Z=${csiZ.toFixed(1)}）；与版面时长有关的录音覆盖率为 A ${covAPct}% / B ${covBPct}%。`
+            : `作品同源判定：${csiLabel}（Z=${csiZ.toFixed(1)}），短版与长版独立覆盖率分别为 ${covAPct}% 与 ${covBPct}%。`,
+        numeric: `最佳移调: ${shift >= 0 ? `+${shift}` : shift} 半音 · CSI Q/minLen: ${csiNorm.toFixed(3)} (Z=${csiZ.toFixed(1)}) · 独立覆盖率 A: ${covAPct}% / B: ${covBPct}% · Chroma: ${meanChr}`,
         musical: `对应时间区间：${segText}`,
-        method: '枚举 12 种半音移调并执行支持局部子序列的 CQT DTW 对齐；分别统计占 Track A 和 Track B 总时长的比例。',
-        limits: '对齐覆盖率仅反映和声轮廓相似的时间占比，不能等同于旋律完全保留率；无关歌曲也可能因相同 I–V–vi–IV 和弦产生局部匹配。',
+        method: 'Stage 1 Serrà (2009) Mutual k-NN CRP + Smith-Waterman Qmax 搜索一对多/重复副歌；Stage 2 公平权重 0.10s 精细 DTW 对齐。',
+        limits: '工作级同源指标（Q/minLen 与 Z-score）与录音覆盖率（Cov A / Cov B）严格分离：短剪辑版与完整版无需覆盖率一致。',
       };
     }
 

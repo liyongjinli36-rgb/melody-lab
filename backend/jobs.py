@@ -323,9 +323,16 @@ class JobManager:
                     all_cached = False
                     inst_a = TRACKS_DIR / id_a / "stems" / "instrumental.wav"
                     inst_b = TRACKS_DIR / id_b / "stems" / "instrumental.wav"
+                    vox_a = TRACKS_DIR / id_a / "stems" / "vocals.wav"
+                    vox_b = TRACKS_DIR / id_b / "stems" / "vocals.wav"
                     src_a = inst_a if inst_a.exists() else (TRACKS_DIR / id_a / "working.wav")
                     src_b = inst_b if inst_b.exists() else (TRACKS_DIR / id_b / "working.wav")
-                    al = align_audio_tracks(src_a, src_b)
+                    al = align_audio_tracks(
+                        src_a,
+                        src_b,
+                        vocal_a_path=vox_a if vox_a.exists() else None,
+                        vocal_b_path=vox_b if vox_b.exists() else None,
+                    )
                     alignments[pair_key] = al
                     self.save_cached_alignment(rec_a["fileHash"], rec_b["fileHash"], al)
 

@@ -158,11 +158,11 @@ export const DualPlayerPanel: React.FC<Props> = ({
           <span>
             {alignment && alignment.matchedSegments.length > 0
               ? lang === 'zh'
-                ? `双歌曲同步时间轴（移调 ${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} 半音 · 覆盖 A ${Math.round(alignment.coverageA * 100)}% / B ${Math.round(alignment.coverageB * 100)}%）`
-                : `Synchronized Dual Timeline (${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} st · Cov A ${Math.round(alignment.coverageA * 100)}% / B ${Math.round(alignment.coverageB * 100)}%)`
+                ? `CSI 同源与对齐时间轴（${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} st · ${alignment.csiSummary ? `Z=${alignment.csiSummary.shiftZScore.toFixed(1)} · ` : ''}覆盖 A ${Math.round(alignment.coverageA * 100)}% / B ${Math.round(alignment.coverageB * 100)}%${alignment.pathDiagnostics ? ` · 对角比 ${Math.round(alignment.pathDiagnostics.fineDiagRatio * 100)}%` : ''}）`
+                : `CSI & Synchronized Timeline (${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} st · ${alignment.csiSummary ? `Z=${alignment.csiSummary.shiftZScore.toFixed(1)} · ` : ''}Cov A ${Math.round(alignment.coverageA * 100)}% / B ${Math.round(alignment.coverageB * 100)}%${alignment.pathDiagnostics ? ` · Diag ${Math.round(alignment.pathDiagnostics.fineDiagRatio * 100)}%` : ''})`
               : lang === 'zh'
-                ? '双歌曲真实波形对照时间轴'
-                : 'Dual-Track Real PCM Waveform Timeline'}
+                ? '双歌曲真实波形对照时间轴（未检出高可信共享乐段）'
+                : 'Dual-Track Real PCM Waveform Timeline (No reliable shared sections)'}
           </span>
         </div>
 
@@ -373,11 +373,11 @@ export const DualPlayerPanel: React.FC<Props> = ({
             <span className="text-xs text-[#9CA3AF]">
               {phrases.length > 0
                 ? lang === 'zh'
-                  ? `自动对齐的对应乐句（共 ${phrases.length} 段，点击可直接对比两首歌曲的同一段旋律）`
-                  : `Aligned Corresponding Phrases (${phrases.length} windows · audition equivalent moments in A & B)`
+                  ? `对应乐段与一对多重复段落（共 ${phrases.length} 段，点击可直接听 A / B 同一段旋律）`
+                  : `Aligned & One-to-Many Repeat Sections (${phrases.length} windows · click Play A / B to audition)`
                 : lang === 'zh'
-                  ? '未检测到高置信度的自动对齐乐句（两首歌可能不相关，或可手动添加对齐锚点）'
-                  : 'No high-confidence matched phrases found (tracks may be unrelated, or add a manual anchor)'}
+                  ? '未检测到可靠的局部对应乐段（两首歌曲可能无共享作曲来源，已自动暂停强制对齐）'
+                  : 'No reliable local shared sections detected (automatic forced alignment withheld; manual anchors available)'}
             </span>
 
             <button

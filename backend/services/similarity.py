@@ -72,66 +72,118 @@ def _compare_aligned_melody(
     if qual_a == "insufficient_vocal_signal" or qual_b == "insufficient_vocal_signal":
         return {
             "score": None,
+            "rawPitchAgreement": None,
+            "pitchAgreement": None,
             "noteMatchRate": None,
+            "noteEventMatchRate": None,
+            "intervalMatchRate": None,
             "contourDirectionMatch": None,
             "meanSemitoneError": None,
             "validVocalCoverage": 0.0,
+            "reliableSegmentCount": 0,
             "status": "insufficient_vocal_signal",
             "simpleConclusion": "Vocal melody signal is insufficient in at least one track (e.g., instrumental recording); melody similarity is withheld to avoid misleading numbers.",
             "musicalEvidence": "Check track vocal quality badges before interpreting melody contours.",
         }
 
     segments = alignment.get("matchedSegments", [])
-    time_map = alignment.get("timeMap", [])
+    global_time_map = alignment.get("timeMap", [])
+    align_quality = alignment.get("alignmentQuality", "weak")
+    csi_status = (alignment.get("csiSummary") or {}).get("csiStatus", "")
     shift = int(alignment.get("bestShiftSemitones", 0))
+
+    if align_quality == "weak" or csi_status == "no_reliable_shared_material" or not segments:
+        return {
+            "score": None,
+            "rawPitchAgreement": None,
+            "pitchAgreement": None,
+            "noteMatchRate": None,
+            "noteEventMatchRate": None,
+            "intervalMatchRate": None,
+            "contourDirectionMatch": None,
+            "meanSemitoneError": None,
+            "validVocalCoverage": 0.0,
+            "reliableSegmentCount": 0,
+            "status": "suspended_low_alignment",
+            "simpleConclusion": "Upstream Cover Song alignment found no reliable shared musical sections; whole-song melody similarity is suspended to prevent misleading metrics.",
+            "musicalEvidence": "CSI alignment did not cross reliability thresholds (unrelated works or missing shared harmonic structure).",
+        }
 
     f0_a = mel_a.get("f0Series", [])
     f0_b = mel_b.get("f0Series", [])
     notes_a = mel_a.get("notes", [])
     notes_b = mel_b.get("notes", [])
 
-    if not segments or not time_map:
-        return {
-            "score": None,
-            "noteMatchRate": None,
-            "contourDirectionMatch": None,
-            "meanSemitoneError": None,
-            "validVocalCoverage": 0.0,
-            "status": "no_aligned_segments",
-            "simpleConclusion": "No coherent harmonic/structural correspondence segments were found between the two tracks; aligned melody matching could not be established.",
-            "musicalEvidence": "Try verifying audio content or adding manual phrase anchors if both songs share a hidden melody.",
-        }
-
-    # Estimate octave offset across matched frames (handles male vs female vocal registers cleanly)
-    raw_diffs: List[float] = []
-    paired_samples: List[Tuple[float, float, float]] = []  # (tA, midiA, midiB_shifted_no_oct)
-    any_voiced_samples = 0
+    # Evaluate independently per segment using its own 0.10s fineTimeMap.
+    # When Track A repeats or one-to-many segments overlap on Track A, keep each segment's
+    # scores cleanly and deduplicate tA samples by taking the highest-chroma/closest segment occurrence.
+    best_by_ta: Dict[float, Tuple[float, float, float, float, float]] = {}  # tA -> (tA, m_a, m_b_raw, m_b_key, chromaScore)
+    any_voiced_ta: set[float] = set()
+    reliable_seg_count = 0
+    per_segment_melody: List[Dict[str, Any]] = []
 
     for seg in segments:
+        fmap = seg.get("fineTimeMap") or global_time_map
+        if not fmap:
+            continue
+        seg_samples: List[Tuple[float, float, float, float]] = []
         t_cur = float(seg["startA"])
-        while t_cur <= float(seg["endA"]):
-            t_b = _interpolate_time_b(t_cur, time_map)
+        seg_end = float(seg["endA"])
+        seg_chr = float(seg.get("chromaScore", 0.0))
+        while t_cur <= seg_end:
+            t_key = round(t_cur, 2)
+            t_b = _interpolate_time_b(t_cur, fmap)
             if t_b is not None:
                 m_a = _lookup_f0(f0_a, notes_a, t_cur)
                 m_b = _lookup_f0(f0_b, notes_b, t_b)
                 if m_a is not None or m_b is not None:
-                    any_voiced_samples += 1
+                    any_voiced_ta.add(t_key)
                 if m_a is not None and m_b is not None:
                     m_b_key = m_b + shift
-                    raw_diffs.append(m_a - m_b_key)
-                    paired_samples.append((t_cur, m_a, m_b_key))
+                    seg_samples.append((t_key, m_a, m_b, m_b_key))
+                    prev = best_by_ta.get(t_key)
+                    if prev is None or seg_chr > prev[4]:
+                        best_by_ta[t_key] = (t_key, m_a, m_b, m_b_key, seg_chr)
             t_cur += 0.30
 
+        if len(seg_samples) >= 8:
+            diffs_s = [m_a - m_bk for _, m_a, _, m_bk in seg_samples]
+            oct_s = round(float(np.median(diffs_s)) / 12.0) * 12.0
+            err_s = [abs(m_a - (m_bk + oct_s)) for _, m_a, _, m_bk in seg_samples]
+            agr_s = float(np.mean([1.0 if e <= 1.0 else 0.0 for e in err_s]))
+            mean_es = float(np.mean(err_s))
+            is_rel = agr_s >= 0.40 or mean_es <= 2.8
+            if is_rel:
+                reliable_seg_count += 1
+            per_segment_melody.append(
+                {
+                    "segmentId": seg["id"],
+                    "pitchAgreement": round(agr_s, 3),
+                    "meanErrorSt": round(mean_es, 2),
+                    "frames": len(seg_samples),
+                    "reliable": is_rel,
+                }
+            )
+
+    paired_sorted = [best_by_ta[k] for k in sorted(best_by_ta.keys())]
+    paired_samples = [(ta, ma, mbk) for ta, ma, _, mbk, _ in paired_sorted]
+    raw_diffs = [ma - mbk for _, ma, mbk in paired_samples]
+
     # Coverage relative to singing-active moments (ignoring instrumental solos/intros)
-    valid_vocal_coverage = round(len(paired_samples) / max(1, any_voiced_samples), 3)
+    valid_vocal_coverage = round(len(paired_samples) / max(1, len(any_voiced_ta)), 3)
 
     if len(paired_samples) < 12 or valid_vocal_coverage < 0.12:
         return {
             "score": None,
+            "rawPitchAgreement": None,
+            "pitchAgreement": None,
             "noteMatchRate": None,
+            "noteEventMatchRate": None,
+            "intervalMatchRate": None,
             "contourDirectionMatch": None,
             "meanSemitoneError": None,
             "validVocalCoverage": valid_vocal_coverage,
+            "reliableSegmentCount": reliable_seg_count,
             "status": "insufficient_vocal_signal",
             "simpleConclusion": "Too few overlapping singing-voice moments inside aligned segments to compute a trustworthy melody similarity.",
             "musicalEvidence": f"Jointly voiced vocal coverage inside matched sections: {valid_vocal_coverage * 100:.1f}%.",
@@ -141,19 +193,25 @@ def _compare_aligned_melody(
     med_diff = float(np.median(raw_diffs))
     octave_fold = round(med_diff / 12.0) * 12.0
 
-    # Strict ±1.0 semitone tolerance (matches UI/audit documentation accurately)
+    # Strict ±1.0 semitone tolerance: both BEFORE key transposition (raw) and AFTER transposition
+    raw_no_shift_diffs = [abs(ma - (mb + octave_fold)) for _, ma, mb, _, _ in paired_sorted]
+    raw_pitch_agreement = round(float(np.mean([1.0 if e <= 1.0 else 0.0 for e in raw_no_shift_diffs])), 3)
+
     errors = [abs(m_a - (m_b_k + octave_fold)) for _, m_a, m_b_k in paired_samples]
     pitch_agreement = round(float(np.mean([1.0 if e <= 1.0 else 0.0 for e in errors])), 3)
     mean_err = round(float(np.mean(errors)), 2)
 
-    # Event-level note & relative-interval correspondence inside matched segments
+    # Event-level note & relative-interval correspondence using each segment's own fineTimeMap
     paired_notes: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
     if notes_a and notes_b:
         for na in notes_a:
             na_start = float(na["startSec"])
-            if not any(float(s["startA"]) <= na_start <= float(s["endA"]) for s in segments):
+            covering = [s for s in segments if float(s["startA"]) <= na_start <= float(s["endA"])]
+            if not covering:
                 continue
-            tb_exp = _interpolate_time_b(na_start, time_map)
+            best_seg = max(covering, key=lambda x: float(x.get("chromaScore", 0.0)))
+            fmap = best_seg.get("fineTimeMap") or global_time_map
+            tb_exp = _interpolate_time_b(na_start, fmap)
             if tb_exp is None:
                 continue
             best_nb = None
@@ -235,6 +293,7 @@ def _compare_aligned_melody(
 
     return {
         "score": mel_score,
+        "rawPitchAgreement": raw_pitch_agreement,
         "pitchAgreement": pitch_agreement,
         "noteMatchRate": pitch_agreement,
         "noteEventMatchRate": note_event_match_rate,
@@ -244,8 +303,10 @@ def _compare_aligned_melody(
         "meanSemitoneError": mean_err,
         "octaveFoldSemitones": int(octave_fold),
         "validVocalCoverage": valid_vocal_coverage,
+        "reliableSegmentCount": reliable_seg_count,
         "evaluatedFrames": len(paired_samples),
         "evaluatedNotePairs": len(paired_notes),
+        "perSegmentMelody": per_segment_melody,
         "pairedSamples": [
             {"tA": round(t_a, 2), "diffSt": round(abs(m_a - (m_b_k + octave_fold)), 2)}
             for t_a, m_a, m_b_k in paired_samples
@@ -253,7 +314,8 @@ def _compare_aligned_melody(
         "status": "computed",
         "simpleConclusion": conclusion,
         "musicalEvidence": (
-            f"Evaluated {len(paired_samples)} jointly voiced frames & {len(paired_notes)} note pairs across {len(segments)} aligned section(s); "
+            f"Raw pitch agreement: {raw_pitch_agreement*100:.0f}% -> Transposed: {pitch_agreement*100:.0f}% "
+            f"across {len(paired_samples)} frames & {len(paired_notes)} note pairs ({reliable_seg_count}/{len(segments)} reliable segment(s)); "
             f"mean error = {mean_err:.2f} st"
             + (f", interval match = {interval_match_rate*100:.0f}%" if interval_match_rate is not None else "")
             + f", vocal overlap = {valid_vocal_coverage*100:.0f}%."
@@ -269,21 +331,23 @@ def _compare_aligned_harmony(
     chords_a = harm_a.get("chords", [])
     chords_b = harm_b.get("chords", [])
     segments = alignment.get("matchedSegments", [])
-    time_map = alignment.get("timeMap", [])
+    global_time_map = alignment.get("timeMap", [])
+    align_quality = alignment.get("alignmentQuality", "weak")
+    csi_status = (alignment.get("csiSummary") or {}).get("csiStatus", "")
     shift = int(alignment.get("bestShiftSemitones", 0))
 
     nc_ratio_a = float(harm_a.get("ncRatio", 0.0))
     nc_ratio_b = float(harm_b.get("ncRatio", 0.0))
 
-    if not segments or not time_map or not chords_a or not chords_b:
+    if align_quality == "weak" or csi_status == "no_reliable_shared_material" or not segments or not chords_a or not chords_b:
         return {
             "rootMatchRate": None,
             "rootAndQualityMatchRate": None,
             "ncRatioA": nc_ratio_a,
             "ncRatioB": nc_ratio_b,
             "alignedChords": [],
-            "status": "no_aligned_segments",
-            "simpleConclusion": "No aligned harmonic sections found between the two tracks; chord progression comparison is unavailable.",
+            "status": "suspended_low_alignment" if (align_quality == "weak" or csi_status == "no_reliable_shared_material") else "no_aligned_segments",
+            "simpleConclusion": "No reliable shared alignment sections established between these recordings; whole-song chord comparison is suspended.",
             "musicalEvidence": f"Unrecognized / N.C. windows: Track A {nc_ratio_a*100:.0f}%, Track B {nc_ratio_b*100:.0f}%.",
         }
 
@@ -294,10 +358,12 @@ def _compare_aligned_harmony(
 
     for c_a in chords_a:
         mid_a = 0.5 * (c_a["startSec"] + c_a["endSec"])
-        in_matched = any(s["startA"] <= mid_a <= s["endA"] for s in segments)
-        if not in_matched:
+        covering = [s for s in segments if s["startA"] <= mid_a <= s["endA"]]
+        if not covering:
             continue
-        t_b = _interpolate_time_b(mid_a, time_map)
+        best_seg = max(covering, key=lambda x: float(x.get("chromaScore", 0.0)))
+        fmap = best_seg.get("fineTimeMap") or global_time_map
+        t_b = _interpolate_time_b(mid_a, fmap)
         if t_b is None:
             continue
         c_b = _lookup_chord(chords_b, t_b)
@@ -425,8 +491,12 @@ def compute_pairwise_similarity(
 
     cov_a = float(alignment.get("coverageA", 0.0))
     cov_b = float(alignment.get("coverageB", 0.0))
-    # Harmonic mean penalizes extreme length mismatches (never uses max(covA, covB))
-    cov_balanced = round((2.0 * cov_a * cov_b / (cov_a + cov_b)) if (cov_a + cov_b) > 0 else 0.0, 3)
+    csi_summary = alignment.get("csiSummary") or {}
+    csi_qnorm = csi_summary.get("qmaxNorm")
+    csi_z = csi_summary.get("shiftZScore")
+    csi_status = csi_summary.get("csiStatus", "")
+    # Work-level CSI shared material score is kept strictly separate from Track A / B duration coverage
+    work_csi_score = round(min(1.0, float(csi_qnorm)), 3) if csi_qnorm is not None else round((2.0 * cov_a * cov_b / (cov_a + cov_b)) if (cov_a + cov_b) > 0 else 0.0, 3)
 
     mel_score = mel_cmp["score"]
     root_match = harm_cmp["rootMatchRate"]
@@ -467,7 +537,7 @@ def compute_pairwise_similarity(
 
     # Honest unrelated-song guard
     unrelated_warning = False
-    if align_quality == "weak":
+    if align_quality == "weak" or csi_status == "no_reliable_shared_material":
         unrelated_warning = True
     elif exact_match is not None and exact_match < 0.20 and (mel_score is None or mel_score < 0.45):
         unrelated_warning = True
@@ -488,16 +558,16 @@ def compute_pairwise_similarity(
             "status": mel_cmp["status"],
             "simpleConclusion": mel_cmp["simpleConclusion"],
             "numericEvidence": (
-                f"Pitch agreement (±1.0 st): {mel_cmp['pitchAgreement']*100:.0f}% (n={mel_cmp['evaluatedFrames']} frames)"
+                f"Raw: {mel_cmp['rawPitchAgreement']*100:.0f}% -> Shifted (±1.0 st): {mel_cmp['pitchAgreement']*100:.0f}% (n={mel_cmp['evaluatedFrames']} frames)"
                 + (f" · Note events: {mel_cmp['noteEventMatchRate']*100:.0f}% (n={mel_cmp['evaluatedNotePairs']})" if mel_cmp.get("noteEventMatchRate") is not None else "")
                 + (f" · Intervals: {mel_cmp['intervalMatchRate']*100:.0f}%" if mel_cmp.get("intervalMatchRate") is not None else "")
-                + f" · Mean err: {mel_cmp['meanSemitoneError']} st"
+                + f" · Reliable segs: {mel_cmp.get('reliableSegmentCount', 0)}"
                 if mel_cmp.get("pitchAgreement") is not None
                 else f"Status: {mel_cmp['status']}"
             ),
             "musicalEvidence": mel_cmp["musicalEvidence"],
-            "method": "pYIN F0 (E2–A5) on Demucs vocals -> aligned via DTW time-map -> optimal shift + octave register fold (exact ±1.0 st) + event & interval checks.",
-            "limitations": "0.30s pitch agreement measures frame-level melodic proximity rather than exact sheet-music score identity; vibrato and mix bleed lower precision.",
+            "method": "pYIN F0 (E2–A5) on Demucs vocals -> evaluated inside each section's 0.10s fineTimeMap -> raw vs transposed pitch agreement + event & interval checks.",
+            "limitations": "0.30s pitch agreement reflects frame-level melodic proximity; suppressed whenever upstream CSI alignment is unreliable.",
             "details": mel_details_public,
         },
         {
@@ -511,33 +581,39 @@ def compute_pairwise_similarity(
             "numericEvidence": (
                 f"Root match: {harm_cmp['rootMatchRate']*100:.0f}% · Root+Quality match: {harm_cmp['rootAndQualityMatchRate']*100:.0f}% · Comp: {harm_cmp.get('comparableWindows', 0)} windows · N.C.: A {harm_cmp['ncRatioA']*100:.0f}% / B {harm_cmp['ncRatioB']*100:.0f}%"
                 if harm_cmp["rootMatchRate"] is not None
-                else "No comparable aligned chord windows"
+                else f"Status: {harm_cmp['status']}"
             ),
             "musicalEvidence": harm_cmp["musicalEvidence"],
-            "method": "Beat-synchronous CQT chord template recognition (major/minor/7th/dim/aug/N.C.) compared at aligned timestamps after transposition.",
+            "method": "Beat-synchronous CQT chord template recognition compared per matched section's 0.10s fineTimeMap after optimal transposition.",
             "limitations": "Template differences may reflect bass inversions, passing tones, or mix noise rather than deliberate arranger chord substitution.",
             "alignedChords": harm_cmp.get("alignedChords", []),
         },
         {
             "id": "alignment_transposition",
-            "nameEn": "Structural Alignment & Key Shift",
-            "nameZh": "结构对齐覆盖率与移调关系",
-            "score": cov_balanced,
+            "nameEn": "Cover Song Identification & Key Shift",
+            "nameZh": "同源片段识别与录制覆盖率",
+            "score": work_csi_score,
             "coverageA": round(cov_a, 3),
             "coverageB": round(cov_b, 3),
+            "csiQmaxNorm": csi_qnorm,
+            "csiZScore": csi_z,
             "status": "computed",
             "simpleConclusion": (
-                f"{align_quality.capitalize()} alignment across {len(segs)} matched phrase(s): covers {cov_a*100:.0f}% of Track A and {cov_b*100:.0f}% of Track B when B is transposed {alignment['bestShiftSemitones']:+d} semitones."
+                f"CSI detected {len(segs)} matched section(s) at {alignment['bestShiftSemitones']:+d} st (Q/minLen={csi_qnorm if csi_qnorm is not None else work_csi_score:.2f}, Z={csi_z if csi_z is not None else 0:.1f}); "
+                f"recording coverage is {cov_a*100:.0f}% of A and {cov_b*100:.0f}% of B."
                 if segs
-                else "Weak alignment: no sustained matching harmonic phrases exceeded the 0.78 chroma threshold."
+                else f"No reliable shared musical sections found (CSI Z={csi_z if csi_z is not None else 0:.1f})."
             ),
-            "numericEvidence": f"Best shift: {alignment['bestShiftSemitones']:+d} st · Cov A: {cov_a*100:.0f}% · Cov B: {cov_b*100:.0f}% · Balanced: {cov_balanced*100:.0f}% · Chroma: {alignment['meanMatchedChroma']:.2f}",
+            "numericEvidence": (
+                f"Best shift: {alignment['bestShiftSemitones']:+d} st · CSI Q/minLen: {csi_qnorm if csi_qnorm is not None else work_csi_score:.3f} (Z={csi_z if csi_z is not None else 0:.1f}) · "
+                f"Recording Cov A: {cov_a*100:.0f}% · Cov B: {cov_b*100:.0f}% · Chroma: {alignment['meanMatchedChroma']:.2f}"
+            ),
             "musicalEvidence": (
                 ", ".join(f"{s['startA']:.0f}–{s['endA']:.0f}s ↔ {s['startB']:.0f}–{s['endB']:.0f}s" for s in segs[:4])
                 if segs
-                else "No matched segments >= 6s found."
+                else "No matched local sections passed Serrà Smith-Waterman significance."
             ),
-            "method": "12-transposition CQT frame-chroma DTW search (subsequence-capable); A and B coverage ratios are reported separately.",
+            "method": "Stage 1: Serrà (2009) Mutual k-NN CRP + Smith-Waterman Qmax across 12 chromatic shifts. Stage 2: 0.10s Fair-Weight Fine DTW per section.",
             "limitations": alignment.get("limitations", ""),
         },
         {

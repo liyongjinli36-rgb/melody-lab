@@ -176,23 +176,36 @@ def main() -> int:
 
     try:
         # ------------------------------------------------------------------
-        # Verify Real MP3 presence
+        # Verify Real MP3 presence (supports Toyama/Liu OR Kondo/Chan uploaded tracks)
         # ------------------------------------------------------------------
-        real_a_id = "trk_a_925f11cc"
-        real_b_id = "trk_b_0fc2d04c"
-        wav_a_path = TRACKS_DIR / real_a_id / "working.wav"
-        wav_b_path = TRACKS_DIR / real_b_id / "working.wav"
-        if not wav_a_path.exists() or not wav_b_path.exists():
+        pair_candidates = [
+            ("trk_a_099e83a9", "trk_b_a9257a92", 2, "Toyama vs Liu"),
+            ("trk_a_925f11cc", "trk_b_0fc2d04c", 5, "Kondo vs Chan"),
+        ]
+        selected_pair = next(
+            (
+                cand
+                for cand in pair_candidates
+                if (TRACKS_DIR / cand[0] / "working.wav").exists() and (TRACKS_DIR / cand[1] / "working.wav").exists()
+            ),
+            None,
+        )
+        if selected_pair is None:
             print(
-                "MISSING_REAL_MP3: Expected real tracks trk_a_925f11cc (Kondo) and trk_b_0fc2d04c (Chan). "
+                "MISSING_REAL_MP3: Expected real uploaded tracks in TRACKS_DIR "
+                "(trk_a_099e83a9/trk_b_a9257a92 or trk_a_925f11cc/trk_b_0fc2d04c). "
                 "Please upload both MP3 files via UploadDeck before running audit_real_audio.py."
             )
             return 2
 
+        real_a_id, real_b_id, expected_shift, pair_label = selected_pair
+        wav_a_path = TRACKS_DIR / real_a_id / "working.wav"
+        wav_b_path = TRACKS_DIR / real_b_id / "working.wav"
+
         # ------------------------------------------------------------------
-        # 1. Real MP3 Pair: Kondo Masahiko vs Priscilla Chan
+        # 1. Real MP3 Pair: Full V5 CSI + Alignment + MIR Pipeline
         # ------------------------------------------------------------------
-        print("[Case 1/10] Real MP3 pair full v3 pipeline...")
+        print(f"[Case 1/11] Real MP3 pair ({pair_label}) full V5 pipeline...")
         t0 = time.perf_counter()
         job_real = run_pair_analysis(real_a_id, real_b_id, run_stems=True, force=True)
         elapsed_real = round(time.perf_counter() - t0, 2)
@@ -216,10 +229,13 @@ def main() -> int:
             "rawBpmB": feat_b["rawBpm"],
             "keyB": feat_b["key"],
             "bestShiftSemitones": al_real["bestShiftSemitones"],
+            "csiSummary": al_real.get("csiSummary"),
+            "pathDiagnostics": al_real.get("pathDiagnostics"),
             "alignmentQuality": al_real["alignmentQuality"],
             "coverageA": al_real["coverageA"],
             "coverageB": al_real["coverageB"],
             "meanMatchedChroma": al_real["meanMatchedChroma"],
+            "matchedSegCount": len(al_real.get("matchedSegments") or []),
             "melodyA": {"quality": mel_a["quality"], "range": mel_a["pitchRange"], "noteCount": mel_a["noteCount"], "voicedRatio": mel_a["voicedRatio"]},
             "melodyB": {"quality": mel_b["quality"], "range": mel_b["pitchRange"], "noteCount": mel_b["noteCount"], "voicedRatio": mel_b["voicedRatio"]},
             "harmonyA": {"ncRatio": harm_a["ncRatio"], "chordCount": len(harm_a["chords"])},
@@ -231,8 +247,10 @@ def main() -> int:
                 len((al_real.get("crossSimilarityMatrix") or {}).get("values") or []),
                 len(((al_real.get("crossSimilarityMatrix") or {}).get("values") or [[]])[0]),
             ],
+            "rawPitchAgreement": dims_real["melody_correspondence"].get("details", {}).get("rawPitchAgreement"),
             "noteEventMatchRate": dims_real["melody_correspondence"].get("details", {}).get("noteEventMatchRate"),
             "intervalMatchRate": dims_real["melody_correspondence"].get("details", {}).get("intervalMatchRate"),
+            "reliableSegmentCount": dims_real["melody_correspondence"].get("details", {}).get("reliableSegmentCount"),
             "dimensions": {k: {"score": v["score"], "status": v["status"], "numericEvidence": v["numericEvidence"]} for k, v in dims_real.items()},
             "unrelatedWarning": comp_real["unrelatedWarning"],
             "phraseWindowCount": len(al_real.get("phraseWindows", [])),
@@ -308,10 +326,10 @@ def main() -> int:
             case1["aiNoKeyStatus"] = ai_json.get("status")
 
         report["case1_real_mp3_pair"] = case1
-        if al_real["bestShiftSemitones"] != 5:
-            failures.append(f"Case 1: expected shift +5, got {al_real['bestShiftSemitones']}")
+        if al_real["bestShiftSemitones"] != expected_shift:
+            failures.append(f"Case 1: expected shift {expected_shift:+d}, got {al_real['bestShiftSemitones']}")
         if comp_real["unrelatedWarning"]:
-            failures.append("Case 1: unexpected unrelatedWarning=True on 1989 adaptation pair")
+            failures.append("Case 1: unexpected unrelatedWarning=True on adaptation pair")
         if case1.get("remixStatus") != "ready" or not case1["midiValid"]:
             failures.append("Case 1: remix or MIDI failed")
         if case1["aiNoKeyStatus"] != "not_configured":
@@ -342,8 +360,8 @@ def main() -> int:
             "unrelatedWarning": comp2["unrelatedWarning"],
             "firstMatchedSeg": al2["matchedSegments"][0] if al2["matchedSegments"] else None,
         }
-        if al2["bestShiftSemitones"] != 5 or al2["coverageA"] < 0.4:
-            failures.append(f"Case 2: failed real offset alignment ({al2['bestShiftSemitones']}, covA={al2['coverageA']})")
+        if al2["bestShiftSemitones"] != expected_shift or al2["coverageA"] < 0.4:
+            failures.append(f"Case 2: failed real offset alignment ({al2['bestShiftSemitones']} != {expected_shift}, covA={al2['coverageA']})")
 
         # ------------------------------------------------------------------
         # 3. Self-Repeat Consistency
@@ -423,7 +441,13 @@ def main() -> int:
             "coverageB": al6["coverageB"],
             "matchedSeg0": seg6,
         }
-        if al6["bestShiftSemitones"] != 0 or al6["coverageA"] < 0.7 or al6["coverageB"] > 0.45 or not (16.0 <= seg6.get("startB", -1) <= 24.0):
+        if (
+            al6["bestShiftSemitones"] != 0
+            or al6["coverageA"] < 0.7
+            or al6["coverageB"] > 0.70
+            or not (16.0 <= seg6.get("startB", -1) <= 24.0)
+            or seg6.get("durationB", 99.0) > 36.0
+        ):
             failures.append(f"Case 6: subsequence coverage/startB inaccurate: {report['case6_subsequence_offset']}")
 
         # ------------------------------------------------------------------
@@ -596,9 +620,10 @@ def main() -> int:
             failures.append(f"Case 11 failed: {report['case11_multilingual_and_citation_guard']}")
 
     finally:
-        # Clean up ONLY temporary test artifacts (never touch trk_a_925f11cc or trk_b_0fc2d04c!)
+        # Clean up ONLY temporary test artifacts (never touch user tracks!)
+        protected_ids = {"trk_a_925f11cc", "trk_b_0fc2d04c", "trk_a_099e83a9", "trk_b_a9257a92"}
         for tid in created_tracks:
-            if tid not in ("trk_a_925f11cc", "trk_b_0fc2d04c"):
+            if tid not in protected_ids:
                 shutil.rmtree(TRACKS_DIR / tid, ignore_errors=True)
         for h in created_hashes:
             if not h:

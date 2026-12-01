@@ -176,6 +176,7 @@ export interface TrackAnalysisBundle {
 export interface PhraseWindow {
   id: string;
   label: string;
+  occurrenceIndex?: number;
   startA: number;
   endA: number;
   startB: number;
@@ -183,6 +184,9 @@ export interface PhraseWindow {
   durationA: number;
   durationB: number;
   chromaScore: number;
+  swScore?: number;
+  fineDiagRatio?: number;
+  fineTimeMap?: { tA: number; tB: number }[];
   manual: boolean;
 }
 
@@ -208,7 +212,32 @@ export interface AlignmentResult {
   bestShiftNote: string;
   bestShiftScore: number;
   shiftMargin: number;
-  shiftScores: { shiftSemitones: number; meanPathChroma: number; peakPathChroma: number; score: number }[];
+  shiftScores: {
+    shiftSemitones: number;
+    meanPathChroma?: number;
+    peakPathChroma?: number;
+    qmax?: number;
+    qmaxNorm?: number;
+    score: number;
+  }[];
+  csiSummary?: {
+    method: string;
+    otiShift: number;
+    qmax: number;
+    qmaxNorm: number;
+    shiftZScore: number;
+    csiStatus: 'strong_shared_material' | 'partial_shared_material' | 'no_reliable_shared_material';
+  };
+  pathDiagnostics?: {
+    coarseDiag11Steps: number;
+    coarseStep21Steps: number;
+    coarseStep12Steps: number;
+    coarseDiagRatio: number;
+    fineDiag11Steps: number;
+    fineStep21Steps: number;
+    fineStep12Steps: number;
+    fineDiagRatio: number;
+  };
   matchedSegments: PhraseWindow[];
   phraseWindows: PhraseWindow[];
   unmatchedSegmentsA?: { startSec: number; endSec: number }[];
@@ -255,6 +284,7 @@ export interface PairSimilarityDimension {
   method: string;
   limitations: string;
   details?: {
+    rawPitchAgreement?: number | null;
     pitchAgreement?: number | null;
     noteMatchRate?: number | null;
     noteEventMatchRate?: number | null;
@@ -262,6 +292,7 @@ export interface PairSimilarityDimension {
     noteDurationRatioMean?: number | null;
     meanSemitoneError?: number | null;
     validVocalCoverage?: number | null;
+    reliableSegmentCount?: number;
     octaveFoldSemitones?: number | null;
     evaluatedFrames?: number;
     evaluatedNotePairs?: number;
@@ -269,6 +300,8 @@ export interface PairSimilarityDimension {
   };
   coverageA?: number;
   coverageB?: number;
+  csiQmaxNorm?: number | null;
+  csiZScore?: number | null;
 }
 
 export interface PairComparisonResult {
