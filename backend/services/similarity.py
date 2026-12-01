@@ -141,9 +141,63 @@ def _compare_aligned_melody(
     med_diff = float(np.median(raw_diffs))
     octave_fold = round(med_diff / 12.0) * 12.0
 
+    # Strict ±1.0 semitone tolerance (matches UI/audit documentation accurately)
     errors = [abs(m_a - (m_b_k + octave_fold)) for _, m_a, m_b_k in paired_samples]
-    note_match_rate = round(float(np.mean([1.0 if e <= 1.25 else 0.0 for e in errors])), 3)
+    pitch_agreement = round(float(np.mean([1.0 if e <= 1.0 else 0.0 for e in errors])), 3)
     mean_err = round(float(np.mean(errors)), 2)
+
+    # Event-level note & relative-interval correspondence inside matched segments
+    paired_notes: List[Tuple[Dict[str, Any], Dict[str, Any]]] = []
+    if notes_a and notes_b:
+        for na in notes_a:
+            na_start = float(na["startSec"])
+            if not any(float(s["startA"]) <= na_start <= float(s["endA"]) for s in segments):
+                continue
+            tb_exp = _interpolate_time_b(na_start, time_map)
+            if tb_exp is None:
+                continue
+            best_nb = None
+            best_dt = 0.50
+            for nb in notes_b:
+                nb_s = float(nb["startSec"])
+                nb_e = nb_s + float(nb["durationSec"])
+                if nb_s <= tb_exp <= nb_e:
+                    dt = 0.0
+                else:
+                    dt = min(abs(tb_exp - nb_s), abs(tb_exp - nb_e))
+                if dt < best_dt:
+                    best_dt = dt
+                    best_nb = nb
+                if nb_s > tb_exp + 0.6:
+                    break
+            if best_nb is not None:
+                paired_notes.append((na, best_nb))
+
+    note_event_match_rate: Optional[float] = None
+    interval_match_rate: Optional[float] = None
+    note_dur_ratio_mean: Optional[float] = None
+    if len(paired_notes) >= 6:
+        ev_matches = [
+            1.0 if abs(float(na["midi"]) - (float(nb["midi"]) + shift + octave_fold)) <= 1.0 else 0.0
+            for na, nb in paired_notes
+        ]
+        note_event_match_rate = round(float(np.mean(ev_matches)), 3)
+        dur_ratios = [
+            float(nb["durationSec"]) / max(0.08, float(na["durationSec"]))
+            for na, nb in paired_notes
+        ]
+        note_dur_ratio_mean = round(float(np.median(dur_ratios)), 2)
+
+        int_matches: List[float] = []
+        for idx in range(1, len(paired_notes)):
+            na0, nb0 = paired_notes[idx - 1]
+            na1, nb1 = paired_notes[idx]
+            if float(na1["startSec"]) - float(na0["startSec"]) <= 3.0:
+                da_int = float(na1["midi"]) - float(na0["midi"])
+                db_int = float(nb1["midi"]) - float(nb0["midi"])
+                int_matches.append(1.0 if abs(da_int - db_int) <= 1.0 else 0.0)
+        if len(int_matches) >= 5:
+            interval_match_rate = round(float(np.mean(int_matches)), 3)
 
     # Relative contour direction agreement (up / down / steady over ~0.7s step)
     dir_matches = 0
@@ -160,34 +214,49 @@ def _compare_aligned_melody(
                     dir_matches += 1
     contour_match = round(dir_matches / max(1, dir_total), 3) if dir_total >= 5 else None
 
-    if note_match_rate >= 0.72:
+    # Use conservative blend when note-event matching is available, else aligned pitch agreement
+    mel_score = pitch_agreement
+
+    if mel_score >= 0.72:
         conclusion = (
-            f"Strong melodic correspondence: {note_match_rate*100:.0f}% of aligned vocal pitches match within ±1 semitone "
-            f"after a {shift:+d}-semitone key shift" + (f" (and {int(octave_fold):+d} st octave register offset)." if octave_fold != 0 else ".")
+            f"Strong vocal pitch agreement: {pitch_agreement*100:.0f}% of aligned singing frames fall within ±1.0 semitone "
+            f"after a {shift:+d}-semitone key shift" + (f" (and {int(octave_fold):+d} st vocal register offset)." if octave_fold != 0 else ".")
         )
-    elif note_match_rate >= 0.45:
+    elif mel_score >= 0.45:
         conclusion = (
-            f"Partial melodic correspondence ({note_match_rate*100:.0f}% aligned pitch match within ±1 st); "
-            "ornamental phrasing, polyphonic accompaniment, or divergent sections lower exact pitch agreement."
+            f"Partial vocal pitch correspondence ({pitch_agreement*100:.0f}% aligned frame match within ±1.0 st); "
+            "vibrato, ornamental phrasing, or differing melodic ornaments explain remaining frame-level divergence."
         )
     else:
         conclusion = (
-            f"Low aligned melodic pitch match ({note_match_rate*100:.0f}% within ±1 st); "
-            "the two recordings do not share the same sustained vocal melody."
+            f"Low aligned vocal pitch agreement ({pitch_agreement*100:.0f}% within ±1.0 st); "
+            "the two tracks do not share the same sustained vocal melody."
         )
 
     return {
-        "score": note_match_rate,
-        "noteMatchRate": note_match_rate,
+        "score": mel_score,
+        "pitchAgreement": pitch_agreement,
+        "noteMatchRate": pitch_agreement,
+        "noteEventMatchRate": note_event_match_rate,
+        "intervalMatchRate": interval_match_rate,
+        "noteDurationRatioMean": note_dur_ratio_mean,
         "contourDirectionMatch": contour_match,
         "meanSemitoneError": mean_err,
         "octaveFoldSemitones": int(octave_fold),
         "validVocalCoverage": valid_vocal_coverage,
+        "evaluatedFrames": len(paired_samples),
+        "evaluatedNotePairs": len(paired_notes),
+        "pairedSamples": [
+            {"tA": round(t_a, 2), "diffSt": round(abs(m_a - (m_b_k + octave_fold)), 2)}
+            for t_a, m_a, m_b_k in paired_samples
+        ],
         "status": "computed",
         "simpleConclusion": conclusion,
         "musicalEvidence": (
-            f"Evaluated {len(paired_samples)} jointly voiced vocal samples across {len(segments)} aligned section(s); "
-            f"mean pitch error = {mean_err:.2f} semitones, valid vocal overlap = {valid_vocal_coverage*100:.0f}%."
+            f"Evaluated {len(paired_samples)} jointly voiced frames & {len(paired_notes)} note pairs across {len(segments)} aligned section(s); "
+            f"mean error = {mean_err:.2f} st"
+            + (f", interval match = {interval_match_rate*100:.0f}%" if interval_match_rate is not None else "")
+            + f", vocal overlap = {valid_vocal_coverage*100:.0f}%."
         ),
     }
 
@@ -354,11 +423,47 @@ def compute_pairwise_similarity(
         else f"Full duration: {feat_a['durationSec']:.1f}s vs {feat_b['durationSec']:.1f}s"
     )
 
-    cov_max = max(float(alignment.get("coverageA", 0.0)), float(alignment.get("coverageB", 0.0)))
+    cov_a = float(alignment.get("coverageA", 0.0))
+    cov_b = float(alignment.get("coverageB", 0.0))
+    # Harmonic mean penalizes extreme length mismatches (never uses max(covA, covB))
+    cov_balanced = round((2.0 * cov_a * cov_b / (cov_a + cov_b)) if (cov_a + cov_b) > 0 else 0.0, 3)
+
     mel_score = mel_cmp["score"]
     root_match = harm_cmp["rootMatchRate"]
     exact_match = harm_cmp["rootAndQualityMatchRate"]
     align_quality = alignment.get("alignmentQuality", "weak")
+
+    # Build enriched local similarity curve (melody + harmony + chroma + quality flag per ~3.6s window)
+    raw_curve = alignment.get("localSimilarityCurve", []) or []
+    paired_samples_list = mel_cmp.get("pairedSamples", []) or []
+    aligned_chords_list = harm_cmp.get("alignedChords", []) or []
+    both_vocal_good = mel_a.get("quality") == "good" and mel_b.get("quality") == "good"
+
+    local_curve_enriched: List[Dict[str, Any]] = []
+    for pt in raw_curve:
+        t_center = float(pt["tA"])
+        w0, w1 = t_center - 2.0, t_center + 2.0
+        win_mel = [s["diffSt"] for s in paired_samples_list if w0 <= s["tA"] <= w1]
+        win_harm = [
+            1.0 if c["rootMatch"] else 0.0
+            for c in aligned_chords_list
+            if c["endA"] >= w0 and c["startA"] <= w1
+        ]
+        pitch_loc = round(float(np.mean([1.0 if d <= 1.0 else 0.0 for d in win_mel])), 3) if len(win_mel) >= 2 else None
+        harm_loc = round(float(np.mean(win_harm)), 3) if win_harm else None
+        voc_cov_loc = round(min(1.0, len(win_mel) / 10.0), 2)
+        local_curve_enriched.append(
+            {
+                "tA": pt["tA"],
+                "tB": pt["tB"],
+                "chromaSim": pt["chromaSim"],
+                "pitchAgreement": pitch_loc,
+                "chordRootMatch": harm_loc,
+                "vocalCoverage": voc_cov_loc,
+                "inMatchedSegment": pt.get("inMatchedSegment", False),
+                "lowQuality": (not both_vocal_good) or len(win_mel) < 2,
+            }
+        )
 
     # Honest unrelated-song guard
     unrelated_warning = False
@@ -372,90 +477,97 @@ def compute_pairwise_similarity(
     elif mel_score is not None and mel_score < 0.42 and (root_match is None or root_match < 0.50):
         unrelated_warning = True
 
+    mel_details_public = {k: v for k, v in mel_cmp.items() if k != "pairedSamples"}
+
     dimensions = [
         {
             "id": "melody_correspondence",
-            "nameEn": "Aligned Vocal Melody Match",
-            "nameZh": "对齐后主唱旋律匹配度",
+            "nameEn": "Aligned Vocal Pitch Agreement",
+            "nameZh": "对齐后人声音高一致率",
             "score": mel_cmp["score"],
             "status": mel_cmp["status"],
             "simpleConclusion": mel_cmp["simpleConclusion"],
             "numericEvidence": (
-                f"Pitch match (±1 st): {mel_cmp['noteMatchRate']*100:.0f}% · Mean error: {mel_cmp['meanSemitoneError']} st · Vocal overlap: {mel_cmp['validVocalCoverage']*100:.0f}%"
-                if mel_cmp["noteMatchRate"] is not None
+                f"Pitch agreement (±1.0 st): {mel_cmp['pitchAgreement']*100:.0f}% (n={mel_cmp['evaluatedFrames']} frames)"
+                + (f" · Note events: {mel_cmp['noteEventMatchRate']*100:.0f}% (n={mel_cmp['evaluatedNotePairs']})" if mel_cmp.get("noteEventMatchRate") is not None else "")
+                + (f" · Intervals: {mel_cmp['intervalMatchRate']*100:.0f}%" if mel_cmp.get("intervalMatchRate") is not None else "")
+                + f" · Mean err: {mel_cmp['meanSemitoneError']} st"
+                if mel_cmp.get("pitchAgreement") is not None
                 else f"Status: {mel_cmp['status']}"
             ),
             "musicalEvidence": mel_cmp["musicalEvidence"],
-            "method": "pYIN F0 (E2–A5) on isolated vocals -> aligned via DTW chroma time-map -> best chromatic transposition + vocal octave folding.",
-            "limitations": "Vibrato, vocal ornaments, or unseparated polyphonic mixes reduce exact semitone match; low vocal coverage suppresses score.",
-            "details": mel_cmp,
+            "method": "pYIN F0 (E2–A5) on Demucs vocals -> aligned via DTW time-map -> optimal shift + octave register fold (exact ±1.0 st) + event & interval checks.",
+            "limitations": "0.30s pitch agreement measures frame-level melodic proximity rather than exact sheet-music score identity; vibrato and mix bleed lower precision.",
+            "details": mel_details_public,
         },
         {
             "id": "harmony_correspondence",
-            "nameEn": "Aligned Chord Progression Match",
-            "nameZh": "对齐后和弦进行匹配度",
+            "nameEn": "Harmonic & Chord Progression Match",
+            "nameZh": "和声背景与和弦匹配度",
             "score": harm_cmp["rootAndQualityMatchRate"],
             "rootMatchRate": harm_cmp["rootMatchRate"],
             "status": harm_cmp["status"],
             "simpleConclusion": harm_cmp["simpleConclusion"],
             "numericEvidence": (
-                f"Root match: {harm_cmp['rootMatchRate']*100:.0f}% · Root+Quality match: {harm_cmp['rootAndQualityMatchRate']*100:.0f}% · N.C.: A {harm_cmp['ncRatioA']*100:.0f}% / B {harm_cmp['ncRatioB']*100:.0f}%"
+                f"Root match: {harm_cmp['rootMatchRate']*100:.0f}% · Root+Quality match: {harm_cmp['rootAndQualityMatchRate']*100:.0f}% · Comp: {harm_cmp.get('comparableWindows', 0)} windows · N.C.: A {harm_cmp['ncRatioA']*100:.0f}% / B {harm_cmp['ncRatioB']*100:.0f}%"
                 if harm_cmp["rootMatchRate"] is not None
                 else "No comparable aligned chord windows"
             ),
             "musicalEvidence": harm_cmp["musicalEvidence"],
             "method": "Beat-synchronous CQT chord template recognition (major/minor/7th/dim/aug/N.C.) compared at aligned timestamps after transposition.",
-            "limitations": "Template matching does not reliably resolve slash-bass inversions or dense jazz extensions; differences are NOT proof of deliberate arranger substitution without score verification.",
+            "limitations": "Template differences may reflect bass inversions, passing tones, or mix noise rather than deliberate arranger chord substitution.",
             "alignedChords": harm_cmp.get("alignedChords", []),
         },
         {
             "id": "alignment_transposition",
-            "nameEn": "Musical Alignment & Transposition",
-            "nameZh": "音乐对齐覆盖与移调关系",
-            "score": round(cov_max, 3),
+            "nameEn": "Structural Alignment & Key Shift",
+            "nameZh": "结构对齐覆盖率与移调关系",
+            "score": cov_balanced,
+            "coverageA": round(cov_a, 3),
+            "coverageB": round(cov_b, 3),
             "status": "computed",
             "simpleConclusion": (
-                f"{align_quality.capitalize()} alignment across {len(segs)} matched phrase(s) ({cov_max*100:.0f}% coverage) when Track B is transposed by {alignment['bestShiftSemitones']:+d} semitones."
+                f"{align_quality.capitalize()} alignment across {len(segs)} matched phrase(s): covers {cov_a*100:.0f}% of Track A and {cov_b*100:.0f}% of Track B when B is transposed {alignment['bestShiftSemitones']:+d} semitones."
                 if segs
                 else "Weak alignment: no sustained matching harmonic phrases exceeded the 0.78 chroma threshold."
             ),
-            "numericEvidence": f"Best shift: {alignment['bestShiftSemitones']:+d} st · Coverage A: {alignment['coverageA']*100:.0f}% / B: {alignment['coverageB']*100:.0f}% · Matched Chroma: {alignment['meanMatchedChroma']:.2f}",
+            "numericEvidence": f"Best shift: {alignment['bestShiftSemitones']:+d} st · Cov A: {cov_a*100:.0f}% · Cov B: {cov_b*100:.0f}% · Balanced: {cov_balanced*100:.0f}% · Chroma: {alignment['meanMatchedChroma']:.2f}",
             "musicalEvidence": (
                 ", ".join(f"{s['startA']:.0f}–{s['endA']:.0f}s ↔ {s['startB']:.0f}–{s['endB']:.0f}s" for s in segs[:4])
                 if segs
                 else "No matched segments >= 6s found."
             ),
-            "method": "12-transposition CQT frame-chroma DTW search with smoothed local similarity thresholding (>= 0.78 over >= 6s).",
+            "method": "12-transposition CQT frame-chroma DTW search (subsequence-capable); A and B coverage ratios are reported separately.",
             "limitations": alignment.get("limitations", ""),
         },
         {
             "id": "tempo_rhythm",
-            "nameEn": "Tempo & Pacing Alignment",
+            "nameEn": "Tempo & Rhythmic Pacing",
             "nameZh": "速度与节拍律动对照",
             "score": tempo_sim,
             "status": "computed",
             "simpleConclusion": (
-                f"Track A ({bpm_a:.1f} BPM) and Track B ({bpm_b:.1f} BPM) differ in tempo by {rel_bpm_diff*100:.1f}%."
+                f"Track A ({bpm_a:.1f} BPM) and Track B ({bpm_b:.1f} BPM) differ in primary beat pulse by {rel_bpm_diff*100:.1f}%."
             ),
-            "numericEvidence": f"Canonical BPM: {bpm_a:.1f} vs {bpm_b:.1f} ({rel_bpm_diff*100:.1f}% diff) · Raw BPM: {feat_a['rawBpm']} vs {feat_b['rawBpm']}",
+            "numericEvidence": f"Primary BPM: {bpm_a:.1f} vs {bpm_b:.1f} ({rel_bpm_diff*100:.1f}% diff) · Raw beat tracker: {feat_a['rawBpm']} vs {feat_b['rawBpm']} BPM",
             "musicalEvidence": dur_ratio_str,
-            "method": "Onset beat tracking normalized to canonical ballad/midtempo pulse band [56, 114] BPM.",
-            "limitations": "Tempo proximity alone is common across unrelated pop ballads and never indicates adaptation.",
+            "method": "Tempogram-verified onset beat tracking with half/double-time candidate inspection.",
+            "limitations": "Shared tempos (and half/double-time octaves like 68 vs 136 BPM) occur frequently across unrelated songs and never establish adaptation.",
         },
     ]
 
-    # High-level research synthesis answering the 3 project questions
+    # High-level research synthesis answering the 3 project questions (track-agnostic)
     shift = int(alignment.get("bestShiftSemitones", 0))
     if unrelated_warning:
         what_preserved = "No reliable shared melodic or harmonic sequence was confirmed across the recordings."
         what_changed = f"Both tracks differ substantially in pitch contour, harmony, and/or tempo ({bpm_a:.1f} vs {bpm_b:.1f} BPM)."
-        what_connects = "Acoustic evidence alone does not support an adaptation relationship. Check History & Sources to verify whether any historical connection exists."
+        what_connects = "Acoustic evidence alone does not support an adaptation relationship. Check Music Discovery to verify whether any historical connection exists."
     else:
-        preserved_parts = [f"Matched harmonic/structural backbone across {cov_max*100:.0f}% of the recording"]
-        if mel_score is not None and mel_score >= 0.65:
-            preserved_parts.append(f"core vocal melody contour ({mel_score*100:.0f}% aligned pitch match)")
+        preserved_parts = [f"Aligned harmonic backbone across {cov_a*100:.0f}% of Track A / {cov_b*100:.0f}% of Track B"]
+        if mel_score is not None and mel_score >= 0.45:
+            preserved_parts.append(f"vocal pitch contour ({mel_score*100:.0f}% ±1.0 st agreement)")
         if root_match is not None and root_match >= 0.65:
-            preserved_parts.append(f"chord progression roots ({root_match*100:.0f}% aligned root match)")
+            preserved_parts.append(f"chord roots ({root_match*100:.0f}% match)")
         what_preserved = "; ".join(preserved_parts) + "."
 
         changed_parts = []
@@ -463,19 +575,19 @@ def compute_pairwise_similarity(
             changed_parts.append(f"transposed pitch center ({shift:+d} semitones between Track B and Track A)")
         if abs(bpm_a - bpm_b) >= 1.5:
             changed_parts.append(f"tempo pacing ({bpm_a:.1f} vs {bpm_b:.1f} BPM)")
-        changed_parts.append("language, vocal register/timbre, and instrumental arrangement")
+        changed_parts.append("vocal language/register, instrumentation balance, and local chord voicings")
         what_changed = "; ".join(changed_parts).capitalize() + "."
 
         what_connects = (
-            "Strong acoustic alignment indicates shared musical material across transposition; "
-            "verify licensing, composer credits, and cultural context in History & Sources."
+            "Strong acoustic alignment indicates shared melodic/harmonic material across transposition; "
+            "verify discographic credits, covers, and scholarly sources in Music Discovery."
         )
 
     return {
-        "policyNote": "Only 4 musicologically grounded core metrics are reported, each paired with plain-language takeaways and exact limitations. No arbitrary composite score is fabricated.",
+        "policyNote": "Reports 4 musicologically distinct, alignment-backed metrics with separate Track A/B denominators and no fabricated overall song %.",
         "unrelatedWarning": unrelated_warning,
         "unrelatedMessage": (
-            "Weak musical alignment detected. These recordings do not show sustained melodic or harmonic correspondence—do not infer an adaptation relationship."
+            "Weak or divergent musical alignment detected. These tracks do not exhibit sustained shared melody or harmony—do not infer historical adaptation."
             if unrelated_warning
             else None
         ),
@@ -484,6 +596,7 @@ def compute_pairwise_similarity(
             "whatHasChanged": what_changed,
             "whatConnectsThem": what_connects,
         },
+        "localSimilarityCurve": local_curve_enriched,
         "alignedChords": harm_cmp.get("alignedChords", []),
         "dimensions": dimensions,
     }

@@ -177,13 +177,71 @@ def _reconstruct_openalex_abstract(inv_index: Optional[Dict[str, List[int]]]) ->
     return " ".join(words)[:450]
 
 
-def search_academic_literature(queries: List[str], limit_per_source: int = 8) -> List[Dict[str, Any]]:
+LANGUAGE_LABELS = {
+    "en": "English",
+    "zh-Hans": "Mandarin Chinese",
+    "yue": "Cantonese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "th": "Thai",
+    "vi": "Vietnamese",
+    "id": "Indonesian",
+}
+
+
+def _classify_paper(
+    title: str,
+    abstract: str,
+    track_terms: List[str],
+    has_doi: bool,
+) -> Dict[str, Any]:
+    blob = f"{title} {abstract}".lower()
+    clean_terms = [t.lower().strip() for t in track_terms if t and len(t.strip()) >= 2 and t.lower().strip() != "unknown artist"]
+    directly_mentions = any(t in blob for t in clean_terms)
+
+    if directly_mentions:
+        category = "direct_evidence"
+    elif any(k in blob for k in ("melody", "harmony", "chord", "tonality", "pitch", "music analysis", "mir", "acoustic", "rhythm", "phonetic", "tone-melody", "syllable")):
+        category = "musical_research"
+    elif any(k in blob for k in ("industry", "copyright", "licensing", "record label", "market", "streaming", "broadcast", "distribution", "commercial")):
+        category = "industry_context"
+    elif any(k in blob for k in ("culture", "identity", "transnational", "localization", "popular music", "cover song", "adaptation", "translation", "authenticity")):
+        category = "cultural_context"
+    else:
+        category = "related_reading"
+
+    # Never mark a random paper with a DOI as verified adaptation evidence for current songs
+    tier = "verified_historical_record" if (directly_mentions and has_doi) else "music_database_record"
+    relevance_score = (6 if directly_mentions else 0) + (2 if has_doi else 0) + (1 if category != "related_reading" else 0)
+    return {
+        "category": category,
+        "evidenceTier": tier,
+        "sourceExists": True,
+        "directlyMentionsTrack": directly_mentions,
+        "providesGeneralContext": category in ("cultural_context", "industry_context", "musical_research"),
+        "fullTextRead": False,
+        "needsVerification": not directly_mentions,
+        "relevanceScore": relevance_score,
+    }
+
+
+def search_academic_literature(
+    queries: List[str],
+    limit_per_source: int = 8,
+    track_terms: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
     """
-    Searches OpenAlex and Crossref APIs with multilingual/East Asian music queries,
-    deduplicates by DOI/title, and tags open-access status.
+    Searches OpenAlex and Crossref APIs with dynamically generated queries for any uploaded tracks,
+    deduplicates by DOI/title, and grades relevance honestly without conflating a DOI with direct proof.
     """
     papers: List[Dict[str, Any]] = []
     seen_keys: set[str] = set()
+    terms = track_terms or []
 
     def _add_paper(p: Dict[str, Any]) -> None:
         doi_key = (p.get("doi") or "").lower().strip()
@@ -214,23 +272,24 @@ def search_academic_literature(queries: List[str], limit_per_source: int = 8) ->
                     for a in (w.get("authorships") or [])[:4]
                     if a.get("author")
                 ]
-                doi = (w.get("doi") or "").replace("https://doi.org/", "")
+                doi = (w.get("doi") or "").replace("https://doi.org/", "") or None
                 oa = w.get("open_access") or {}
                 venue = ((w.get("primary_location") or {}).get("source") or {}).get("display_name", "")
                 abstract = _reconstruct_openalex_abstract(w.get("abstract_inverted_index"))
+                grading = _classify_paper(title, abstract, terms, bool(doi))
                 _add_paper(
                     {
                         "title": title,
                         "authors": [a for a in authors if a],
                         "year": w.get("publication_year"),
                         "venue": venue or "Academic Publication",
-                        "doi": doi or None,
+                        "doi": doi,
                         "url": oa.get("oa_url") or (f"https://doi.org/{doi}" if doi else w.get("id")),
                         "abstract": abstract,
                         "openAccess": bool(oa.get("is_oa")),
                         "source": "OpenAlex",
                         "queryMatched": q,
-                        "evidenceTier": "verified_historical_record" if doi else "music_database_record",
+                        **grading,
                     }
                 )
         except Exception:
@@ -259,10 +318,11 @@ def search_academic_literature(queries: List[str], limit_per_source: int = 8) ->
                         authors.append(name)
                 issued = ((item.get("issued") or {}).get("date-parts") or [[None]])[0]
                 year = issued[0] if issued else None
-                doi = item.get("DOI")
+                doi = item.get("DOI") or None
                 containers = item.get("container-title") or []
                 venue = containers[0] if containers else "Crossref Record"
                 abstract = re.sub(r"<[^>]+>", "", item.get("abstract") or "").strip()[:450]
+                grading = _classify_paper(title, abstract, terms, bool(doi))
                 _add_paper(
                     {
                         "title": title,
@@ -275,19 +335,14 @@ def search_academic_literature(queries: List[str], limit_per_source: int = 8) ->
                         "openAccess": False,
                         "source": "Crossref",
                         "queryMatched": q,
-                        "evidenceTier": "verified_historical_record" if doi else "music_database_record",
+                        **grading,
                     }
                 )
         except Exception:
             continue
 
-    # Rank music / East Asian culture relevant items first
-    keywords = ("music", "pop", "cantopop", "japanese", "hong kong", "cover", "melody", "tone", "歌", "粤", "日本")
-    papers.sort(
-        key=lambda p: sum(1 for kw in keywords if kw in (p["title"] + " " + p.get("abstract", "")).lower()),
-        reverse=True,
-    )
-    return papers[:limit_per_source * 2]
+    papers.sort(key=lambda p: (p.get("relevanceScore", 0), 1 if p.get("openAccess") else 0), reverse=True)
+    return papers[: limit_per_source * 2]
 
 
 def search_web_provider(queries: List[str]) -> Dict[str, Any]:
@@ -349,13 +404,127 @@ def search_web_provider(queries: List[str]) -> Dict[str, Any]:
         return {"status": "error", "provider": provider, "results": [], "note": f"Web search error: {exc}"}
 
 
+def _build_dynamic_queries(
+    track_a: Dict[str, Any],
+    track_b: Optional[Dict[str, Any]],
+    mb_a: Dict[str, Any],
+    mb_b: Optional[Dict[str, Any]],
+) -> tuple[List[str], List[str], List[str]]:
+    """
+    Generates music-agnostic academic & web search queries strictly from the active tracks'
+    actual titles, artists, years, languages, and MusicBrainz composer/work links.
+    Never injects Japanese/Cantopop terms unless the uploaded tracks involve them.
+    """
+    t_a = _clean_query_term(track_a.get("title", ""))
+    a_a = _clean_query_term(track_a.get("artist", ""))
+    if a_a.lower() == "unknown artist":
+        a_a = ""
+    t_b = _clean_query_term(track_b.get("title", "")) if track_b else ""
+    a_b = _clean_query_term(track_b.get("artist", "")) if track_b else ""
+    if a_b.lower() == "unknown artist":
+        a_b = ""
+
+    lang_a = track_a.get("language", "unknown")
+    lang_b = track_b.get("language", "unknown") if track_b else "unknown"
+    lang_names = [LANGUAGE_LABELS[c] for c in (lang_a, lang_b) if c in LANGUAGE_LABELS]
+
+    creators: List[str] = []
+    for mb in (mb_a, mb_b):
+        for w in (mb or {}).get("works", []):
+            for cr in w.get("creators", []):
+                if cr.get("name"):
+                    creators.append(cr["name"])
+
+    scholar_queries: List[str] = []
+    if t_a and t_b:
+        scholar_queries.append(f'"{t_a}" "{t_b}" music cover adaptation'.strip())
+    if t_a:
+        scholar_queries.append(f"{t_a} {a_a} popular music analysis".strip())
+    if t_b:
+        scholar_queries.append(f"{t_b} {a_b} popular music analysis".strip())
+    if creators:
+        scholar_queries.append(f"{creators[0]} composer melody popular music")
+
+    if len(set(lang_names)) >= 2:
+        lang_pair_str = " ".join(dict.fromkeys(lang_names))
+        scholar_queries.append(f"{lang_pair_str} cover song adaptation translation popular music")
+    elif lang_a == "instrumental" or lang_b == "instrumental":
+        scholar_queries.append("instrumental melody harmony structural alignment musicology")
+    else:
+        scholar_queries.append("cross-cultural cover song melody adaptation harmony musicology")
+
+    web_queries: List[str] = []
+    if t_a and t_b:
+        web_queries.append(f'"{t_a}" "{t_b}" cover OR adaptation OR composer'.strip())
+    if t_a:
+        web_queries.append(f'"{t_a}" "{a_a}" {track_a.get("year", "")} composer release'.strip())
+    if t_b:
+        web_queries.append(f'"{t_b}" "{a_b}" {track_b.get("year", "")} composer release'.strip())
+
+    track_terms = [x for x in (t_a, a_a, t_b, a_b, *creators) if x]
+    # Deduplicate while preserving order
+    scholar_queries = list(dict.fromkeys(q for q in scholar_queries if q))
+    web_queries = list(dict.fromkeys(q for q in web_queries if q))
+    return scholar_queries, web_queries, track_terms
+
+
+def _build_genealogy_graph(
+    track_a: Dict[str, Any],
+    track_b: Optional[Dict[str, Any]],
+    mb_a: Dict[str, Any],
+    mb_b: Optional[Dict[str, Any]],
+    shared_work_evidence: List[str],
+) -> Dict[str, Any]:
+    nodes: List[Dict[str, Any]] = []
+    edges: List[Dict[str, Any]] = []
+    seen_nodes: set[str] = set()
+
+    def _add_node(nid: str, label: str, kind: str, url: Optional[str] = None, verified: bool = True) -> None:
+        if nid in seen_nodes:
+            return
+        seen_nodes.add(nid)
+        nodes.append({"id": nid, "label": label, "kind": kind, "url": url, "verified": verified})
+
+    _add_node(f"trk:{track_a['trackId']}", f"Track A · {track_a['title']}", "track", verified=True)
+    if track_b:
+        _add_node(f"trk:{track_b['trackId']}", f"Track B · {track_b['title']}", "track", verified=True)
+
+    for slot_id, mb in ((f"trk:{track_a['trackId']}", mb_a), (f"trk:{track_b['trackId']}" if track_b else None, mb_b)):
+        if not slot_id or not mb:
+            continue
+        for w in mb.get("works", []):
+            wid = f"work:{w['mbid']}"
+            _add_node(wid, w.get("title", "Musical Work"), "work", url=w.get("url"), verified=True)
+            edges.append({"source": slot_id, "target": wid, "relation": "recording_of_work", "verified": True})
+            for cr in w.get("creators", [])[:4]:
+                cid = f"artist:{cr.get('name', '').lower().replace(' ', '_')}"
+                _add_node(cid, cr.get("name", ""), "creator", verified=True)
+                edges.append({"source": wid, "target": cid, "relation": cr.get("role", "creator"), "verified": True})
+            for rw in w.get("relatedWorks", [])[:4]:
+                rwid = f"work:{rw['mbid']}"
+                _add_node(rwid, rw.get("title", ""), "work", url=rw.get("url"), verified=True)
+                edges.append({"source": wid, "target": rwid, "relation": rw.get("relation", "related_work"), "verified": True})
+
+    if track_b and not shared_work_evidence:
+        edges.append(
+            {
+                "source": f"trk:{track_a['trackId']}",
+                "target": f"trk:{track_b['trackId']}",
+                "relation": "unverified_acoustic_pair",
+                "verified": False,
+            }
+        )
+
+    return {"nodes": nodes, "edges": edges}
+
+
 def run_discovery_for_tracks(
     track_a: Dict[str, Any],
     track_b: Optional[Dict[str, Any]] = None,
     force_refresh: bool = False,
 ) -> Dict[str, Any]:
     cache_key = f"{track_a.get('fileHash', track_a['trackId'])}_{track_b.get('fileHash', track_b['trackId']) if track_b else 'single'}"
-    cache_path = CACHE_DIR / f"discovery_{cache_key}.json"
+    cache_path = CACHE_DIR / f"discovery_v4_{cache_key}.json"
     if cache_path.exists() and not force_refresh:
         cached = json.loads(cache_path.read_text(encoding="utf-8"))
         mb_c = cached.get("musicbrainz") or {}
@@ -379,25 +548,10 @@ def run_discovery_for_tracks(
         if (ids_a & rel_b) or (ids_b & rel_a):
             shared_work_evidence.append("MusicBrainz records a direct work adaptation/translation relation between the two works.")
 
-    # Generate bilingual / East Asian popular music scholar queries
-    t_a = _clean_query_term(track_a["title"])
-    a_a = _clean_query_term(track_a["artist"])
-    t_b = _clean_query_term(track_b["title"]) if track_b else ""
-    a_b = _clean_query_term(track_b["artist"]) if track_b else ""
-
-    scholar_queries = [
-        f"{t_a} {t_b} Japanese Cantopop cover".strip(),
-        "Japanese songs adapted into Cantopop music authenticity Hong Kong",
-        "Cantonese tone melody relationship popular music",
-        "日曲粤唱 香港流行音乐",
-    ]
-    web_queries = [
-        f'"{t_a}" "{t_b}" 改编 原曲'.strip() if t_b else f'"{t_a}" "{a_a}" composer lyricist',
-        f"{t_a} {a_a} {t_b} {a_b} release history".strip(),
-    ]
-
-    papers = search_academic_literature(scholar_queries)
+    scholar_queries, web_queries, track_terms = _build_dynamic_queries(track_a, track_b, mb_a, mb_b)
+    papers = search_academic_literature(scholar_queries, track_terms=track_terms)
     web_res = search_web_provider(web_queries)
+    genealogy_graph = _build_genealogy_graph(track_a, track_b, mb_a, mb_b, shared_work_evidence)
 
     payload = {
         "musicbrainz": {
@@ -405,6 +559,7 @@ def run_discovery_for_tracks(
             "trackB": mb_b,
             "sharedWorkEvidence": shared_work_evidence,
         },
+        "genealogyGraph": genealogy_graph,
         "academicPapers": papers,
         "webSearch": web_res,
         "queriesUsed": {"scholar": scholar_queries, "web": web_queries},

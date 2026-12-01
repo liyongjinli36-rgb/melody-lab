@@ -36,6 +36,11 @@ class LyricsUpdateRequest(BaseModel):
     consentExternalAsr: bool = False
 
 
+class LyricsCompareRequest(BaseModel):
+    trackAId: str
+    trackBId: str
+
+
 class MelodyOverrideRequest(BaseModel):
     notes: List[Dict[str, Any]]
 

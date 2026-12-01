@@ -35,32 +35,118 @@ def estimate_key_krumhansl(chroma_mean: np.ndarray) -> Tuple[str, int, str, floa
     return key_name, best_tonic, best_mode, profile_corr
 
 
-def canonicalize_tempo(raw_bpm: float) -> Tuple[float, str]:
+def estimate_tempo_candidates(raw_bpm: float, onset_env: np.ndarray, sr: int) -> Tuple[float, str, List[Dict[str, Any]], str]:
     """
-    Pop ballads frequently trigger double-time beat tracking (~125-150 BPM instead of ~63-75 BPM)
-    or half-time tracking (< 55 BPM). Normalizes into the primary [56, 114] rhythmic pulse band
-    while preserving raw_bpm transparently.
+    Replaces rigid >114/<56 cutoff with onset tempogram energy inspection across
+    half-time, detected, and double-time metrical levels.
+    Preserves genuine fast tracks (e.g. ~138 BPM synth/dance) while identifying
+    half-time lyrical pulse when sub-beat accents dominate the tempogram.
     """
     if raw_bpm <= 0:
-        return 0.0, "Unavailable"
-    if raw_bpm > 114.0:
-        half = round(raw_bpm / 2.0, 2)
-        return half, f"Raw beat tracker detected double-time ({raw_bpm:.1f} BPM); canonical half-time pulse is {half:.1f} BPM."
-    if raw_bpm < 56.0:
-        dbl = round(raw_bpm * 2.0, 2)
-        return dbl, f"Raw beat tracker detected half-time ({raw_bpm:.1f} BPM); canonical double-time pulse is {dbl:.1f} BPM."
-    return round(raw_bpm, 2), f"Primary beat pulse ({raw_bpm:.1f} BPM)."
+        return 0.0, "Unavailable", [], "uncertain"
+
+    tempogram = librosa.feature.tempogram(onset_envelope=onset_env, sr=sr)
+    tempo_freqs = librosa.tempo_frequencies(tempogram.shape[0], sr=sr)
+    mean_tg = np.mean(tempogram, axis=1)
+
+    def _tg_energy(target_bpm: float) -> float:
+        if target_bpm < 35.0 or target_bpm > 230.0:
+            return 0.0
+        idx = int(np.argmin(np.abs(tempo_freqs - target_bpm)))
+        lo = max(1, idx - 2)
+        hi = min(len(mean_tg), idx + 3)
+        return float(np.max(mean_tg[lo:hi]))
+
+    cand_raw = round(raw_bpm, 2)
+    candidates: List[Dict[str, Any]] = []
+    if raw_bpm >= 92.0:
+        half_bpm = round(raw_bpm / 2.0, 2)
+        candidates.append({"level": "half", "bpm": half_bpm, "strength": round(_tg_energy(half_bpm), 3)})
+    candidates.append({"level": "detected", "bpm": cand_raw, "strength": round(_tg_energy(cand_raw), 3)})
+    if raw_bpm <= 95.0:
+        dbl_bpm = round(raw_bpm * 2.0, 2)
+        candidates.append({"level": "double", "bpm": dbl_bpm, "strength": round(_tg_energy(dbl_bpm), 3)})
+
+    max_str = max((c["strength"] for c in candidates), default=1.0) or 1.0
+    for c in candidates:
+        c["relativeSupport"] = round(c["strength"] / max_str, 3)
+
+    # Check if detected > 110 has genuinely strong half-time metrical pulse (>= 0.88 of detected)
+    # Wait: dense electronic percussion hits every eighth/quarter note sharply at fast tempo;
+    # pop ballads with eighth-note hi-hats have equal or stronger half-time tempogram support.
+    chosen = cand_raw
+    certainty = "clear"
+    half_cand = next((c for c in candidates if c["level"] == "half"), None)
+    det_cand = next(c for c in candidates if c["level"] == "detected")
+
+    if half_cand and half_cand["bpm"] >= 54.0 and half_cand["relativeSupport"] >= 0.90:
+        chosen = half_cand["bpm"]
+        certainty = "ambiguous_octave"
+        note = (
+            f"Candidate BPM {chosen:.1f} (half-time of raw {cand_raw:.1f} BPM, tempogram support {half_cand['relativeSupport']:.2f}); "
+            "metrical octave level can vary with percussion subdivision."
+        )
+    elif half_cand and half_cand["relativeSupport"] >= 0.72:
+        certainty = "ambiguous_octave"
+        note = (
+            f"Detected primary pulse {chosen:.1f} BPM with notable half-time candidate {half_cand['bpm']:.1f} BPM "
+            f"(support {half_cand['relativeSupport']:.2f})."
+        )
+    else:
+        note = f"Clear detected pulse at {chosen:.1f} BPM (tempogram peak)."
+
+    return chosen, note, candidates, certainty
 
 
-def extract_basic_features(working_wav: Path, vocal_wav: Path | None = None, inst_wav: Path | None = None) -> Dict[str, Any]:
+def _rms_db(y: np.ndarray) -> float:
+    r = float(np.sqrt(np.mean(np.square(y)))) if len(y) > 0 else 1e-6
+    return round(float(20.0 * np.log10(max(1e-6, r))), 2)
+
+
+def _compute_energy_timeline(
+    y: np.ndarray,
+    sr: int,
+    stem_arrays: Dict[str, np.ndarray],
+    n_bins: int = 48,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, float]]]:
+    duration = float(len(y) / sr)
+    if duration <= 0.1 or len(y) < 100:
+        return [], []
+    timeline: List[Dict[str, Any]] = []
+    loudness: List[Dict[str, float]] = []
+    block = max(1, len(y) // n_bins)
+    for i in range(n_bins):
+        s = i * block
+        e = min(len(y), s + block)
+        if s >= len(y):
+            break
+        t_mid = round(0.5 * (s + e) / sr, 2)
+        tot_db = _rms_db(y[s:e])
+        row: Dict[str, Any] = {"t": t_mid, "totalDb": tot_db}
+        loudness.append({"t": t_mid, "db": tot_db})
+        for name, arr in stem_arrays.items():
+            if len(arr) >= e:
+                row[f"{name}Db"] = _rms_db(arr[s:e])
+        timeline.append(row)
+    return timeline, loudness
+
+
+def extract_basic_features(
+    working_wav: Path,
+    vocal_wav: Path | None = None,
+    inst_wav: Path | None = None,
+    drums_wav: Path | None = None,
+    bass_wav: Path | None = None,
+    other_wav: Path | None = None,
+) -> Dict[str, Any]:
     y, sr = librosa.load(str(working_wav), sr=16000, mono=True)
     duration = float(librosa.get_duration(y=y, sr=sr))
 
-    # Tempo & Beats
+    # Tempo & Multi-level Candidates
     onset_env = librosa.onset.onset_strength(y=y, sr=sr)
     tempo, beat_frames = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr)
     raw_bpm = float(np.atleast_1d(tempo)[0])
-    canonical_bpm, tempo_note = canonicalize_tempo(raw_bpm)
+    canonical_bpm, tempo_note, tempo_candidates, tempo_certainty = estimate_tempo_candidates(raw_bpm, onset_env, sr)
     beat_times = [round(float(t), 3) for t in librosa.frames_to_time(beat_frames, sr=sr)]
 
     # Beat interval stability (1 - CV of inter-beat intervals)
@@ -87,18 +173,26 @@ def extract_basic_features(working_wav: Path, vocal_wav: Path | None = None, ins
     p10 = float(np.percentile(rms, 10))
     dynamic_range_db = round(float(20.0 * np.log10(max(1e-6, p95) / max(1e-6, p10))), 2)
 
-    # Vocal vs Accompaniment energy balance when Demucs stems exist
+    # Demucs stem energies (never equates Other stem to a specific instrument)
     vocal_to_inst_db: float | None = None
     stem_energies: Dict[str, float] = {}
-    if vocal_wav and vocal_wav.exists() and inst_wav and inst_wav.exists():
-        yv, _ = librosa.load(str(vocal_wav), sr=16000, mono=True)
-        yi, _ = librosa.load(str(inst_wav), sr=16000, mono=True)
-        v_rms = float(np.sqrt(np.mean(np.square(yv))))
-        i_rms = float(np.sqrt(np.mean(np.square(yi))))
-        v_db = round(float(20.0 * np.log10(max(1e-6, v_rms))), 2)
-        i_db = round(float(20.0 * np.log10(max(1e-6, i_rms))), 2)
-        vocal_to_inst_db = round(v_db - i_db, 2)
-        stem_energies = {"vocalsDb": v_db, "instrumentalDb": i_db}
+    stem_arrays: Dict[str, np.ndarray] = {}
+    for stem_name, stem_path in (
+        ("vocals", vocal_wav),
+        ("instrumental", inst_wav),
+        ("drums", drums_wav),
+        ("bass", bass_wav),
+        ("other", other_wav),
+    ):
+        if stem_path and stem_path.exists():
+            arr, _ = librosa.load(str(stem_path), sr=16000, mono=True)
+            stem_arrays[stem_name] = arr
+            stem_energies[f"{stem_name}Db"] = _rms_db(arr)
+
+    if "vocalsDb" in stem_energies and "instrumentalDb" in stem_energies:
+        vocal_to_inst_db = round(stem_energies["vocalsDb"] - stem_energies["instrumentalDb"], 2)
+
+    energy_timeline, loudness_curve = _compute_energy_timeline(y, sr, stem_arrays)
 
     # Advanced spectral & MFCC descriptors (stored in advanced sub-object)
     centroid = float(np.mean(librosa.feature.spectral_centroid(y=y, sr=sr)))
@@ -143,6 +237,8 @@ def extract_basic_features(working_wav: Path, vocal_wav: Path | None = None, ins
         "bpm": canonical_bpm,
         "rawBpm": round(raw_bpm, 2),
         "tempoNote": tempo_note,
+        "tempoCandidates": tempo_candidates,
+        "tempoCertainty": tempo_certainty,
         "tempoStability": tempo_stability,
         "tempoStabilityNote": "Heuristic beat-interval regularity (1 - CV of inter-beat intervals); not a statistical p-value.",
         "beatTimestamps": beat_times[:600],
@@ -155,6 +251,9 @@ def extract_basic_features(working_wav: Path, vocal_wav: Path | None = None, ins
         "dynamicRangeDb": dynamic_range_db,
         "vocalToInstrumentalDb": vocal_to_inst_db,
         "stemEnergies": stem_energies,
+        "energyTimeline": energy_timeline,
+        "loudnessCurve": loudness_curve,
+        "stemNote": "Stem energy proportions show signal loudness distribution, not artistic importance or specific instruments inside the 'Other' residual stem.",
         "sections": section_candidates,
         "advanced": {
             "spectralCentroidHz": round(centroid, 1),

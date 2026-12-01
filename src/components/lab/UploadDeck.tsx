@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Upload, Plus, X, Sparkles, RefreshCw, Disc3 } from 'lucide-react';
-import { TrackSlot, UploadedTrack } from '@/types/lab';
+import { SONG_LANGUAGES, TrackSlot, UploadedTrack } from '@/types/lab';
 import { useI18n } from '@/i18n/I18nContext';
 
 interface Props {
@@ -150,14 +150,18 @@ const TrackDropSlot: React.FC<{
                 placeholder="Year"
                 className="w-14 bg-[#0E1013] px-1.5 py-0.5 rounded text-[11px] text-[#9CA3AF] border border-white/8"
               />
-              <input
-                type="text"
-                value={track.language}
+              <select
+                value={SONG_LANGUAGES.some((l) => l.code === track.language) ? track.language : 'unknown'}
                 onChange={(e) => onMetaChange({ language: e.target.value })}
-                aria-label="Language"
-                placeholder="Lang"
-                className="w-20 bg-[#0E1013] px-1.5 py-0.5 rounded text-[11px] text-[#9CA3AF] border border-white/8"
-              />
+                aria-label="Vocal Language"
+                className="bg-[#0E1013] px-1.5 py-0.5 rounded text-[11px] text-[#9CA3AF] border border-white/8 focus:border-[#C8A977] focus:outline-none max-w-[130px]"
+              >
+                {SONG_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {lang === 'zh' ? l.zh : l.en}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="text-[11px] text-[#6B7280] font-mono-tabular truncate">
               {track.format} · {track.durationSec.toFixed(1)}s{track.album ? ` · ${track.album}` : ''}

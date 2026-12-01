@@ -7,6 +7,7 @@ import {
   AIInterpretResponse,
   DiscoveryResult,
   EvidenceTier,
+  PaperCategory,
   ResearchMode,
   TrackSlot,
   UploadedTrack,
@@ -64,6 +65,7 @@ export const HistorySourcesTab: React.FC<Props> = ({
   const { lang } = useI18n();
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [paperFilter, setPaperFilter] = useState<PaperCategory | 'all'>('all');
 
   // RAG DeepSeek state
   const [task, setTask] = useState<'compare_songs' | 'explain_features' | 'translate_lyrics' | 'compare_themes' | 'research_questions'>('compare_songs');
@@ -188,6 +190,102 @@ export const HistorySourcesTab: React.FC<Props> = ({
             </div>
           )}
 
+          {/* Music Genealogy Graph SVG */}
+          {discovery.genealogyGraph && discovery.genealogyGraph.nodes.length > 0 && (
+            <div className="studio-surface p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-medium text-[#F2F1EE]">
+                    {lang === 'zh' ? '音乐作品谱系与关联图谱 (Music Genealogy Graph)' : 'Music Genealogy & Relationship Graph'}
+                  </h4>
+                  <p className="text-[11px] text-[#9CA3AF]">
+                    {lang === 'zh'
+                      ? '实线表示来自 MusicBrainz 的已登记作品/词曲作者关系；虚线表示尚未找到历史佐证的声学配对。'
+                      : 'Solid links come from MusicBrainz work/creator records; dashed links show unverified acoustic pairings (similarity ≠ historical derivation).'}
+                  </p>
+                </div>
+              </div>
+              <div className="studio-inset p-3 overflow-x-auto">
+                <svg viewBox="0 0 820 190" className="w-full min-w-[540px] h-44">
+                  {(() => {
+                    const nodes = discovery.genealogyGraph!.nodes.slice(0, 12);
+                    const edges = discovery.genealogyGraph!.edges;
+                    const coords: Record<string, { x: number; y: number }> = {};
+                    const trks = nodes.filter((n) => n.kind === 'track');
+                    const works = nodes.filter((n) => n.kind === 'work');
+                    const creators = nodes.filter((n) => n.kind === 'creator');
+
+                    trks.forEach((n, i) => {
+                      coords[n.id] = { x: 115, y: i === 0 ? 48 : 138 };
+                    });
+                    works.forEach((n, i) => {
+                      coords[n.id] = { x: 400, y: 34 + i * Math.min(46, 125 / Math.max(1, works.length)) };
+                    });
+                    creators.forEach((n, i) => {
+                      coords[n.id] = { x: 690, y: 34 + i * Math.min(46, 125 / Math.max(1, creators.length)) };
+                    });
+
+                    return (
+                      <>
+                        {edges.map((e, idx) => {
+                          const p0 = coords[e.source];
+                          const p1 = coords[e.target];
+                          if (!p0 || !p1) return null;
+                          return (
+                            <g key={idx}>
+                              <line
+                                x1={p0.x}
+                                y1={p0.y}
+                                x2={p1.x}
+                                y2={p1.y}
+                                stroke={e.verified ? '#5AA382' : '#D4894A'}
+                                strokeWidth={e.verified ? 1.6 : 1.3}
+                                strokeDasharray={e.verified ? undefined : '4 3'}
+                                strokeOpacity={0.75}
+                              />
+                              <text
+                                x={(p0.x + p1.x) / 2}
+                                y={(p0.y + p1.y) / 2 - 4}
+                                textAnchor="middle"
+                                fill={e.verified ? '#8FC5AF' : '#D4894A'}
+                                fontSize="8"
+                              >
+                                {e.relation}
+                              </text>
+                            </g>
+                          );
+                        })}
+                        {nodes.map((n) => {
+                          const p = coords[n.id];
+                          if (!p) return null;
+                          const color =
+                            n.kind === 'track' ? '#5D93C4' : n.kind === 'work' ? '#C8A977' : '#5AA382';
+                          return (
+                            <g key={n.id}>
+                              <rect
+                                x={p.x - 86}
+                                y={p.y - 14}
+                                width={172}
+                                height={28}
+                                rx={6}
+                                fill="#14171C"
+                                stroke={color}
+                                strokeWidth={1.2}
+                              />
+                              <text x={p.x} y={p.y + 3} textAnchor="middle" fill="#F2F1EE" fontSize="9.5">
+                                {n.label.length > 24 ? `${n.label.slice(0, 22)}…` : n.label}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </>
+                    );
+                  })()}
+                </svg>
+              </div>
+            </div>
+          )}
+
           {/* MusicBrainz Track A & Track B Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {[
@@ -240,42 +338,90 @@ export const HistorySourcesTab: React.FC<Props> = ({
             ))}
           </div>
 
-          {/* OpenAlex + Crossref Academic Literature */}
+          {/* OpenAlex + Crossref Academic Literature (5-Category Verified Classification) */}
           <div className="studio-surface p-5 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm font-medium text-[#F2F1EE]">
                 <BookOpen className="w-4 h-4 text-[#C8A977]" />
-                <span>{lang === 'zh' ? '学术文献检索结果 (OpenAlex & Crossref)' : 'Academic Literature (OpenAlex & Crossref)'}</span>
+                <span>{lang === 'zh' ? '学术文献与证据分级检索 (OpenAlex & Crossref)' : 'Categorized Academic Literature (OpenAlex & Crossref)'}</span>
               </div>
-              <span className="text-xs text-[#9CA3AF]">{discovery.academicPapers.length} papers</span>
+              <div className="flex flex-wrap gap-1 text-[10px]">
+                {(
+                  [
+                    ['all', lang === 'zh' ? '全部' : 'All'],
+                    ['direct_evidence', lang === 'zh' ? '直接提及曲目' : 'Direct Evidence'],
+                    ['musical_research', lang === 'zh' ? '音乐理论分析' : 'Musical Research'],
+                    ['cultural_context', lang === 'zh' ? '文化语境' : 'Cultural Context'],
+                    ['industry_context', lang === 'zh' ? '产业研究' : 'Industry Context'],
+                    ['related_reading', lang === 'zh' ? '延伸阅读' : 'Related Reading'],
+                  ] as const
+                ).map(([cat, lbl]) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setPaperFilter(cat)}
+                    className={`px-2 py-0.5 rounded border ${
+                      paperFilter === cat
+                        ? 'border-[#C8A977]/60 bg-[#C8A977]/15 text-[#C8A977]'
+                        : 'border-white/10 text-[#9CA3AF]'
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {discovery.academicPapers.map((p, idx) => (
-                <article key={idx} className="studio-inset p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    {renderTierBadge(p.evidenceTier)}
-                    <span className="text-[10px] font-mono-tabular text-[#6B7280]">
-                      {p.source} {p.year ? `· ${p.year}` : ''} {p.openAccess ? '· Open Access' : ''}
-                    </span>
-                  </div>
-                  <h4 className="text-xs font-medium text-[#F2F1EE] leading-snug">{p.title}</h4>
-                  <div className="text-[11px] text-[#9CA3AF]">
-                    {p.authors.join(', ')}{p.venue ? ` — ${p.venue}` : ''}
-                  </div>
-                  {p.abstract && (
-                    <p className="text-[11px] text-[#6B7280] line-clamp-3 leading-relaxed">{p.abstract}</p>
-                  )}
-                  <div className="flex items-center justify-between pt-1 text-[11px]">
-                    {p.doi && <span className="font-mono-tabular text-[#6B7280]">DOI: {p.doi}</span>}
-                    {p.url && (
-                      <a href={p.url} target="_blank" rel="noreferrer" className="text-[#C8A977] hover:underline flex items-center gap-1 ml-auto">
-                        Open Source <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                  </div>
-                </article>
-              ))}
+              {discovery.academicPapers
+                .filter((p) => paperFilter === 'all' || (p.category ?? 'related_reading') === paperFilter)
+                .map((p, idx) => {
+                  const catLabel: Record<PaperCategory, string> = {
+                    direct_evidence: lang === 'zh' ? '直接证据' : 'Direct Evidence',
+                    musical_research: lang === 'zh' ? '音乐理论研究' : 'Musical Research',
+                    cultural_context: lang === 'zh' ? '文化背景' : 'Cultural Context',
+                    industry_context: lang === 'zh' ? '产业研究' : 'Industry Context',
+                    related_reading: lang === 'zh' ? '延伸阅读' : 'Related Reading',
+                  };
+                  const catKey = (p.category ?? 'related_reading') as PaperCategory;
+                  return (
+                    <article key={idx} className="studio-inset p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {renderTierBadge(p.evidenceTier)}
+                          <span className="px-1.5 py-0.5 rounded bg-white/6 text-[#9CA3AF] text-[10px]">
+                            {catLabel[catKey]}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono-tabular text-[#6B7280]">
+                          {p.source} {p.year ? `· ${p.year}` : ''} {p.openAccess ? '· OA' : ''}
+                        </span>
+                      </div>
+                      <h4 className="text-xs font-medium text-[#F2F1EE] leading-snug">{p.title}</h4>
+                      <div className="text-[11px] text-[#9CA3AF]">
+                        {p.authors.join(', ')}{p.venue ? ` — ${p.venue}` : ''}
+                      </div>
+                      {p.abstract && (
+                        <p className="text-[11px] text-[#6B7280] line-clamp-3 leading-relaxed">{p.abstract}</p>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px]">
+                        <span className={p.directlyMentionsTrack ? 'text-[#8FC5AF]' : 'text-[#6B7280]'}>
+                          {p.directlyMentionsTrack
+                            ? lang === 'zh' ? '✓ 标题/摘要提及当前歌曲 · 全文待核实' : '✓ Mentions Track · Verify full text'
+                            : lang === 'zh' ? '背景文献（未直接提及本曲 · 仅读摘要）' : 'General context (abstract only · verify)'}
+                        </span>
+                        <div className="flex items-center gap-2 ml-auto">
+                          {p.doi && <span className="font-mono-tabular text-[#6B7280]">DOI: {p.doi}</span>}
+                          {p.url && (
+                            <a href={p.url} target="_blank" rel="noreferrer" className="text-[#C8A977] hover:underline flex items-center gap-1">
+                              Open <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
             </div>
           </div>
 
@@ -390,8 +536,8 @@ export const HistorySourcesTab: React.FC<Props> = ({
               </h3>
               <p className="text-[11px] text-[#9CA3AF]">
                 {lang === 'zh'
-                  ? '严格分为五部分：Observed Evidence / Musical Interpretation / Historical Context / Cultural Interpretation / Uncertainties。'
-                  : 'Outputs 5 structured sections separating observed evidence, interpretations, and uncertainties.'}
+                  ? '严格按六段结构输出：Key Findings / Musical Explanation / Professional Analysis / Historical Connections / Cultural Interpretation / Uncertainties。'
+                  : '6 structured sections separating Key Findings, Musical/Pro Analysis, Historical Links, Cultural Context, and Uncertainties.'}
               </p>
             </div>
           </div>
@@ -432,7 +578,7 @@ export const HistorySourcesTab: React.FC<Props> = ({
             <option value="explain_features">{lang === 'zh' ? '解读旋律、和弦与对齐数据' : 'Explain Aligned Melody & Harmony'}</option>
             <option value="translate_lyrics">{lang === 'zh' ? '翻译并解析已导入歌词' : 'Translate & Gloss Lyrics'}</option>
             <option value="compare_themes">{lang === 'zh' ? '比较跨语言歌词主题与叙事' : 'Compare Lyrical Themes & Narrative'}</option>
-            <option value="research_questions">{lang === 'zh' ? '提出东亚文化研究问题' : 'Propose Research Questions'}</option>
+            <option value="research_questions">{lang === 'zh' ? '提出跨文化比较音乐学研究问题' : 'Propose Comparative Musicology Research Questions'}</option>
           </select>
 
           <input
@@ -454,10 +600,25 @@ export const HistorySourcesTab: React.FC<Props> = ({
         </form>
 
         {aiResult && (
-          <div className="studio-inset p-4 space-y-2 text-xs leading-relaxed whitespace-pre-wrap text-[#F2F1EE]/90">
-            <div>{renderTierBadge('ai_interpretation')}</div>
+          <div className="studio-inset p-4 space-y-3 text-xs leading-relaxed text-[#F2F1EE]/90">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {renderTierBadge('ai_interpretation')}
+              {aiResult.validatedCitations && aiResult.validatedCitations.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {aiResult.validatedCitations.map((cit) => (
+                    <span
+                      key={cit.id}
+                      className="px-2 py-0.5 rounded bg-[#5AA382]/15 border border-[#5AA382]/35 text-[10px] text-[#8FC5AF]"
+                      title={cit.label}
+                    >
+                      [{cit.id}] {cit.label.slice(0, 32)}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             {aiResult.status === 'ok' ? (
-              <div>{aiResult.content}</div>
+              <div className="whitespace-pre-wrap">{aiResult.content}</div>
             ) : (
               <div className="text-[#D4894A]">{aiResult.message}</div>
             )}

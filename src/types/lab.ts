@@ -8,6 +8,35 @@ export type EvidenceTier =
   | 'unverified_hypothesis'
   | 'ai_interpretation';
 
+export const SONG_LANGUAGES: { code: string; en: string; zh: string }[] = [
+  { code: 'unknown', en: 'Unknown', zh: '未知 / 未指定' },
+  { code: 'en', en: 'English', zh: '英语 English' },
+  { code: 'zh-Hans', en: 'Mandarin Chinese', zh: '普通话 Mandarin' },
+  { code: 'yue', en: 'Cantonese', zh: '粤语 Cantonese' },
+  { code: 'ja', en: 'Japanese', zh: '日语 Japanese' },
+  { code: 'ko', en: 'Korean', zh: '韩语 Korean' },
+  { code: 'es', en: 'Spanish', zh: '西班牙语 Spanish' },
+  { code: 'fr', en: 'French', zh: '法语 French' },
+  { code: 'de', en: 'German', zh: '德语 German' },
+  { code: 'it', en: 'Italian', zh: '意大利语 Italian' },
+  { code: 'pt', en: 'Portuguese', zh: '葡萄牙语 Portuguese' },
+  { code: 'th', en: 'Thai', zh: '泰语 Thai' },
+  { code: 'vi', en: 'Vietnamese', zh: '越南语 Vietnamese' },
+  { code: 'id', en: 'Indonesian', zh: '印尼语 Indonesian' },
+  { code: 'multilingual', en: 'Multilingual', zh: '多语种混合' },
+  { code: 'instrumental', en: 'Instrumental (No Lyrics)', zh: '纯器乐（无歌词）' },
+  { code: 'other', en: 'Other Language', zh: '其他语言' },
+];
+
+export interface SelectedWindow {
+  id: string;
+  label: string;
+  startA: number;
+  endA: number;
+  startB: number;
+  endB: number;
+}
+
 export interface BackendHealth {
   status: string;
   analysisVersion: string;
@@ -43,11 +72,30 @@ export interface UploadedTrack {
   stemsMessage: string | null;
 }
 
+export interface TempoCandidate {
+  level: 'half' | 'detected' | 'double';
+  bpm: number;
+  strength: number;
+  relativeSupport: number;
+}
+
+export interface EnergyPoint {
+  t: number;
+  totalDb: number;
+  vocalsDb?: number;
+  instrumentalDb?: number;
+  drumsDb?: number;
+  bassDb?: number;
+  otherDb?: number;
+}
+
 export interface TrackFeatures {
   durationSec: number;
   bpm: number;
   rawBpm: number;
   tempoNote: string;
+  tempoCandidates?: TempoCandidate[];
+  tempoCertainty?: 'clear' | 'ambiguous_octave' | 'uncertain';
   tempoStability: number;
   tempoStabilityNote: string;
   beatTimestamps: number[];
@@ -59,7 +107,10 @@ export interface TrackFeatures {
   rmsDb: number;
   dynamicRangeDb: number;
   vocalToInstrumentalDb: number | null;
-  stemEnergies?: { vocalsDb?: number; instrumentalDb?: number };
+  stemEnergies?: { vocalsDb?: number; instrumentalDb?: number; drumsDb?: number; bassDb?: number; otherDb?: number };
+  energyTimeline?: EnergyPoint[];
+  loudnessCurve?: { t: number; db: number }[];
+  stemNote?: string;
   sections: { index: number; label: string; startSec: number; endSec: number }[];
   advanced?: {
     spectralCentroidHz: number;
@@ -135,6 +186,23 @@ export interface PhraseWindow {
   manual: boolean;
 }
 
+export interface SimilarityMatrix {
+  timesRow: number[];
+  timesCol: number[];
+  values: number[][];
+}
+
+export interface LocalSimPoint {
+  tA: number;
+  tB: number;
+  chromaSim: number;
+  pitchAgreement?: number | null;
+  chordRootMatch?: number | null;
+  vocalCoverage?: number;
+  inMatchedSegment?: boolean;
+  lowQuality?: boolean;
+}
+
 export interface AlignmentResult {
   bestShiftSemitones: number;
   bestShiftNote: string;
@@ -143,7 +211,15 @@ export interface AlignmentResult {
   shiftScores: { shiftSemitones: number; meanPathChroma: number; peakPathChroma: number; score: number }[];
   matchedSegments: PhraseWindow[];
   phraseWindows: PhraseWindow[];
+  unmatchedSegmentsA?: { startSec: number; endSec: number }[];
+  unmatchedSegmentsB?: { startSec: number; endSec: number }[];
   timeMap: { tA: number; tB: number }[];
+  localSimilarityCurve?: LocalSimPoint[];
+  crossSimilarityMatrix?: SimilarityMatrix;
+  selfSimilarityA?: SimilarityMatrix;
+  selfSimilarityB?: SimilarityMatrix;
+  matchedDurationA?: number;
+  matchedDurationB?: number;
   coverageA: number;
   coverageB: number;
   meanMatchedChroma: number;
@@ -179,12 +255,20 @@ export interface PairSimilarityDimension {
   method: string;
   limitations: string;
   details?: {
+    pitchAgreement?: number | null;
     noteMatchRate?: number | null;
+    noteEventMatchRate?: number | null;
+    intervalMatchRate?: number | null;
+    noteDurationRatioMean?: number | null;
     meanSemitoneError?: number | null;
     validVocalCoverage?: number | null;
     octaveFoldSemitones?: number | null;
+    evaluatedFrames?: number;
+    evaluatedNotePairs?: number;
     status?: string;
   };
+  coverageA?: number;
+  coverageB?: number;
 }
 
 export interface PairComparisonResult {
@@ -196,6 +280,7 @@ export interface PairComparisonResult {
     whatHasChanged: string;
     whatConnectsThem: string;
   };
+  localSimilarityCurve?: LocalSimPoint[];
   alignedChords: AlignedChordPair[];
   dimensions: PairSimilarityDimension[];
 }
@@ -260,6 +345,30 @@ export interface MusicBrainzSearchResult {
   }[];
 }
 
+export interface LyricsSemanticResult {
+  status: 'computed' | 'embedding_model_not_installed' | 'missing_lyrics';
+  semanticSimilarity: number | null;
+  modelUsed: string | null;
+  languagesCompared?: string[];
+  phrasePairs: {
+    index: number;
+    timeA: number | null;
+    textA: string;
+    timeB: number | null;
+    textB: string;
+    semanticCosine: number | null;
+  }[];
+  note: string;
+  disclaimer: string;
+}
+
+export type PaperCategory =
+  | 'direct_evidence'
+  | 'musical_research'
+  | 'cultural_context'
+  | 'industry_context'
+  | 'related_reading';
+
 export interface AcademicPaper {
   title: string;
   authors: string[];
@@ -272,6 +381,27 @@ export interface AcademicPaper {
   source: string;
   queryMatched: string;
   evidenceTier: EvidenceTier;
+  category?: PaperCategory;
+  sourceExists?: boolean;
+  directlyMentionsTrack?: boolean;
+  providesGeneralContext?: boolean;
+  fullTextRead?: boolean;
+  needsVerification?: boolean;
+}
+
+export interface GenealogyNode {
+  id: string;
+  label: string;
+  kind: 'track' | 'work' | 'creator';
+  url?: string | null;
+  verified: boolean;
+}
+
+export interface GenealogyEdge {
+  source: string;
+  target: string;
+  relation: string;
+  verified: boolean;
 }
 
 export interface DiscoveryResult {
@@ -279,6 +409,10 @@ export interface DiscoveryResult {
     trackA: MusicBrainzSearchResult;
     trackB: MusicBrainzSearchResult | null;
     sharedWorkEvidence: string[];
+  };
+  genealogyGraph?: {
+    nodes: GenealogyNode[];
+    edges: GenealogyEdge[];
   };
   academicPapers: AcademicPaper[];
   webSearch: {
@@ -290,11 +424,24 @@ export interface DiscoveryResult {
   queriesUsed: { scholar: string[]; web: string[] };
 }
 
+export interface ValidatedCitation {
+  id: string;
+  type: string;
+  label: string;
+  doi?: string | null;
+  url?: string | null;
+  startA?: number;
+  endA?: number;
+  startB?: number;
+  endB?: number;
+}
+
 export interface AIInterpretResponse {
   status: 'ok' | 'not_configured' | 'error';
   provider: string;
   model: string;
   content: string;
+  validatedCitations?: ValidatedCitation[];
   message: string;
 }
 

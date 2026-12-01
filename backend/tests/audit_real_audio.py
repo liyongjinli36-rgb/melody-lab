@@ -224,6 +224,15 @@ def main() -> int:
             "melodyB": {"quality": mel_b["quality"], "range": mel_b["pitchRange"], "noteCount": mel_b["noteCount"], "voicedRatio": mel_b["voicedRatio"]},
             "harmonyA": {"ncRatio": harm_a["ncRatio"], "chordCount": len(harm_a["chords"])},
             "harmonyB": {"ncRatio": harm_b["ncRatio"], "chordCount": len(harm_b["chords"])},
+            "tempoCandidatesA": feat_a.get("tempoCandidates", []),
+            "stemEnergiesA": feat_a.get("stemEnergies", {}),
+            "localCurveCount": len(comp_real.get("localSimilarityCurve") or []),
+            "crossMatrixShape": [
+                len((al_real.get("crossSimilarityMatrix") or {}).get("values") or []),
+                len(((al_real.get("crossSimilarityMatrix") or {}).get("values") or [[]])[0]),
+            ],
+            "noteEventMatchRate": dims_real["melody_correspondence"].get("details", {}).get("noteEventMatchRate"),
+            "intervalMatchRate": dims_real["melody_correspondence"].get("details", {}).get("intervalMatchRate"),
             "dimensions": {k: {"score": v["score"], "status": v["status"], "numericEvidence": v["numericEvidence"]} for k, v in dims_real.items()},
             "unrelatedWarning": comp_real["unrelatedWarning"],
             "phraseWindowCount": len(al_real.get("phraseWindows", [])),
@@ -271,11 +280,12 @@ def main() -> int:
         case1["discovery"] = {
             "mbA": len((disc.get("musicbrainz") or {}).get("trackA") or []),
             "mbB": len((disc.get("musicbrainz") or {}).get("trackB") or []),
-            "relations": len((disc.get("musicbrainz") or {}).get("relations") or []),
+            "genealogyNodes": len((disc.get("genealogyGraph") or {}).get("nodes") or []),
+            "genealogyEdges": len((disc.get("genealogyGraph") or {}).get("edges") or []),
             "academicPapers": len(disc.get("academicPapers") or []),
+            "paperCategories": list({p.get("category") for p in (disc.get("academicPapers") or [])}),
             "sampleDois": [p.get("doi") for p in (disc.get("academicPapers") or [])[:3]],
-            "evidenceCount": len(disc.get("evidenceItems") or []),
-            "warnings": disc.get("warnings") or [],
+            "queriesUsed": disc.get("queriesUsed", {}),
         }
 
         # DeepSeek missing-key graceful fallback check (mock runtime config so user's .env stays untouched)
@@ -306,6 +316,8 @@ def main() -> int:
             failures.append("Case 1: remix or MIDI failed")
         if case1["aiNoKeyStatus"] != "not_configured":
             failures.append(f"Case 1: expected aiNoKeyStatus=not_configured, got {case1['aiNoKeyStatus']}")
+        if case1["crossMatrixShape"][0] < 10 or case1["localCurveCount"] < 10:
+            failures.append(f"Case 1: V4 similarity matrix or curve missing: {case1['crossMatrixShape']}, {case1['localCurveCount']}")
 
         # Load slices of real audio at 22050 Hz for Cases 2-6, 8, 9
         sr_test = 22050
@@ -408,10 +420,11 @@ def main() -> int:
         report["case6_subsequence_offset"] = {
             "bestShiftSemitones": al6["bestShiftSemitones"],
             "coverageA": al6["coverageA"],
+            "coverageB": al6["coverageB"],
             "matchedSeg0": seg6,
         }
-        if al6["bestShiftSemitones"] != 0 or al6["coverageA"] < 0.7 or not (16.0 <= seg6.get("startB", -1) <= 24.0):
-            failures.append(f"Case 6: subsequence startB inaccurate: {report['case6_subsequence_offset']}")
+        if al6["bestShiftSemitones"] != 0 or al6["coverageA"] < 0.7 or al6["coverageB"] > 0.45 or not (16.0 <= seg6.get("startB", -1) <= 24.0):
+            failures.append(f"Case 6: subsequence coverage/startB inaccurate: {report['case6_subsequence_offset']}")
 
         # ------------------------------------------------------------------
         # 7. Hard Negative Control: Same BPM (67) + Same Key & I-V-vi-IV progression, Completely Different Melody
@@ -542,6 +555,46 @@ def main() -> int:
         if r_bad.status_code != 400 or r_no_stems.json().get("status") != "stems_required":
             failures.append(f"Case 10: bad status: {report['case10_error_isolation_and_stem_gate']}")
 
+        # ------------------------------------------------------------------
+        # 11. Multi-Language Zero-Contamination, Hanzi Ambiguity & AI Citation Verification
+        # ------------------------------------------------------------------
+        print("[Case 11/11] Multi-language zero-contamination & AI citation integrity...")
+        from backend.services.ai_assistant import _extract_validated_citations
+
+        t11a = upload_wav_bytes(y_a_clip35[: int(12 * sr_test)], sr_test, "Someone Like You.wav", "C", created_tracks, created_hashes)
+        t11b = upload_wav_bytes(y_real_b[: int(12 * sr_test)], sr_test, "La Vie En Rose.wav", "B", created_tracks, created_hashes)
+        client.patch(f"/api/tracks/{t11a['trackId']}/metadata", json={"title": "Someone Like You", "artist": "Adele", "language": "en"})
+        client.patch(f"/api/tracks/{t11b['trackId']}/metadata", json={"title": "La Vie en Rose", "artist": "Edith Piaf", "language": "fr"})
+        r_disc_11 = client.post("/api/discovery/search", json={"trackAId": t11a["trackId"], "trackBId": t11b["trackId"], "forceRefresh": True})
+        assert r_disc_11.status_code == 200, r_disc_11.text
+        queries_11 = " ".join((r_disc_11.json().get("queriesUsed") or {}).get("scholar") or [])
+        leaked_terms = [kw for kw in ("Cantopop", "Japanese", "Hong Kong", "日曲粤唱") if kw.lower() in queries_11.lower()]
+
+        # Han-only lyrics must NEVER auto-classify as Cantonese ('yue')
+        r_han_lyr = client.post(
+            f"/api/tracks/{t11a['trackId']}/lyrics",
+            json={"mode": "manual", "content": "明天会更好\n轻轻敲醒沉睡的心灵"},
+        )
+        assert r_han_lyr.status_code == 200, r_han_lyr.text
+        han_det = (r_han_lyr.json().get("detectedLanguage") or {}).get("detectedCode")
+
+        r_cmp_lyr = client.post("/api/lyrics/compare", json={"trackAId": t11a["trackId"], "trackBId": t11b["trackId"]})
+        assert r_cmp_lyr.status_code == 200, r_cmp_lyr.text
+
+        # AI citation validator must retain real IDs and drop hallucinated IDs
+        reg = {"EV_MELODY_CORRESPONDENCE": {"id": "EV_MELODY_CORRESPONDENCE", "type": "acoustic_metric", "label": "Melody"}, "PHR_1": {"id": "PHR_1", "type": "audio_phrase", "label": "Phrase 1"}}
+        cit_res = _extract_validated_citations("Evidence [EV_MELODY_CORRESPONDENCE], [PHR_1], and fake [PAPER_99].", reg)
+        cit_ids = [c["id"] for c in cit_res]
+
+        report["case11_multilingual_and_citation_guard"] = {
+            "leakedEastAsiaQueries": leaked_terms,
+            "hanziOnlyDetectedCode": han_det,
+            "lyricsCompareStatus": r_cmp_lyr.json().get("status"),
+            "validatedCitationIds": cit_ids,
+        }
+        if leaked_terms or han_det == "yue" or cit_ids != ["EV_MELODY_CORRESPONDENCE", "PHR_1"]:
+            failures.append(f"Case 11 failed: {report['case11_multilingual_and_citation_guard']}")
+
     finally:
         # Clean up ONLY temporary test artifacts (never touch trk_a_925f11cc or trk_b_0fc2d04c!)
         for tid in created_tracks:
@@ -550,10 +603,10 @@ def main() -> int:
         for h in created_hashes:
             if not h:
                 continue
-            p = CACHE_DIR / f"{h}.json"
-            if p.exists():
-                p.unlink(missing_ok=True)
-            # Clean temporary pair alignment caches involving synthetic hashes
+            for pat in (f"*{h[:16]}*",):
+                for f in CACHE_DIR.glob(pat):
+                    if f.is_file():
+                        f.unlink(missing_ok=True)
             al_dir = CACHE_DIR / "alignments"
             if al_dir.exists():
                 for f in al_dir.glob(f"*{h[:16]}*.json"):

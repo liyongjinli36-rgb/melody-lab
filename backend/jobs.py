@@ -276,6 +276,9 @@ class JobManager:
                 t_dir = TRACKS_DIR / tid
                 vox_p = t_dir / "stems" / "vocals.wav"
                 inst_p = t_dir / "stems" / "instrumental.wav"
+                drums_p = t_dir / "stems" / "drums.wav"
+                bass_p = t_dir / "stems" / "bass.wav"
+                other_p = t_dir / "stems" / "other.wav"
                 cached = None if force_recompute else self.load_cached_track_analysis(rec["fileHash"])
                 # Recompute if Demucs stems became newly available since cache was written
                 if cached and (not vox_p.exists() or cached.get("melody", {}).get("sourceStem") == "vocals"):
@@ -286,6 +289,9 @@ class JobManager:
                         t_dir / "working.wav",
                         vocal_wav=vox_p if vox_p.exists() else None,
                         inst_wav=inst_p if inst_p.exists() else None,
+                        drums_wav=drums_p if drums_p.exists() else None,
+                        bass_wav=bass_p if bass_p.exists() else None,
+                        other_wav=other_p if other_p.exists() else None,
                     )
                     track_analyses[tid] = {"features": feats}
                 with self._lock:

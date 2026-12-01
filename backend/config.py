@@ -11,7 +11,7 @@ CACHE_DIR = STORAGE_DIR / "cache"
 REMIX_DIR = STORAGE_DIR / "remix"
 ENV_LOCAL_PATH = BASE_DIR / ".env.local"
 
-ANALYSIS_VERSION = "3.0.0"
+ANALYSIS_VERSION = "4.0.0"
 
 for d in (STORAGE_DIR, TRACKS_DIR, CACHE_DIR, REMIX_DIR):
     d.mkdir(parents=True, exist_ok=True)

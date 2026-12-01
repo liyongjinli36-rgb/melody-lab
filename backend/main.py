@@ -27,6 +27,7 @@ from backend.models import (
     DeepSeekSettingsRequest,
     DiscoveryRequest,
     HarmonyOverrideRequest,
+    LyricsCompareRequest,
     LyricsUpdateRequest,
     MelodyOverrideRequest,
     RemixRequest,
@@ -39,11 +40,14 @@ from backend.services.audio_io import (
     compute_sha256,
     compute_waveform_peaks,
     extract_metadata_and_cover,
+    normalize_language_code,
     resolve_ffmpeg_exe,
     transcode_to_working_wav,
 )
 from backend.services.discovery import run_discovery_for_tracks
 from backend.services.lyrics import (
+    compare_lyrics_semantics,
+    detect_lyrics_language,
     parse_lrc_or_txt,
     transcribe_external_asr,
     transcribe_local_whisper,
@@ -261,10 +265,12 @@ def update_track_metadata(track_id: str, patch: TrackMetadataUpdate) -> Dict[str
         rec = job_manager.load_track_record(track_id)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Track not found")
-    for field in ("title", "artist", "language", "album", "year"):
+    for field in ("title", "artist", "album", "year"):
         val = getattr(patch, field)
         if val is not None:
             rec[field] = val.strip() or rec.get(field, "")
+    if patch.language is not None:
+        rec["language"] = normalize_language_code(patch.language)
     job_manager.save_track_record(track_id, rec)
     return rec
 
@@ -460,8 +466,21 @@ def update_or_transcribe_lyrics(track_id: str, req: LyricsUpdateRequest) -> Dict
     else:
         res = transcribe_external_asr(audio_target, req.consentExternalAsr, req.languageHint)
 
+    res["detectedLanguage"] = detect_lyrics_language(res.get("text", ""))
     (t_dir / "lyrics.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
     return res
+
+
+@app.post("/api/lyrics/compare")
+def compare_lyrics_endpoint(req: LyricsCompareRequest) -> Dict[str, Any]:
+    try:
+        rec_a = job_manager.load_track_record(req.trackAId)
+        rec_b = job_manager.load_track_record(req.trackBId)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Track not found")
+    lyr_a = job_manager.load_track_lyrics(req.trackAId)
+    lyr_b = job_manager.load_track_lyrics(req.trackBId)
+    return compare_lyrics_semantics(lyr_a, lyr_b, rec_a.get("language", "unknown"), rec_b.get("language", "unknown"))
 
 
 @app.post("/api/discovery/search")
@@ -535,6 +554,47 @@ def ai_interpret(req: AIInterpretRequest) -> Dict[str, Any]:
     except Exception:
         pass
 
+    # Build strict verifiable evidence registry so DeepSeek can only cite real observed evidence/sources
+    evidence_registry: Dict[str, Dict[str, Any]] = {}
+    if sim:
+        for d in sim.get("dimensions", []):
+            eid = f"EV_{d['id'].upper()}"
+            evidence_registry[eid] = {
+                "id": eid,
+                "type": "acoustic_metric",
+                "label": d.get("nameEn", d["id"]),
+                "value": d.get("numericEvidence", ""),
+            }
+    if al:
+        for phr in (al.get("phraseWindows") or [])[:6]:
+            pid = phr["id"].upper()
+            evidence_registry[pid] = {
+                "id": pid,
+                "type": "audio_phrase",
+                "label": f"{phr['label']} ({phr['startA']:.0f}s↔{phr['startB']:.0f}s)",
+                "startA": phr["startA"],
+                "endA": phr["endA"],
+                "startB": phr["startB"],
+                "endB": phr["endB"],
+            }
+    if discovery_data:
+        if (discovery_data.get("musicbrainz") or {}).get("sharedWorkEvidence"):
+            evidence_registry["SRC_MB"] = {
+                "id": "SRC_MB",
+                "type": "database_record",
+                "label": "MusicBrainz Work Relation",
+            }
+        for idx, p in enumerate((discovery_data.get("academicPapers") or [])[:6], start=1):
+            pid = f"PAPER_{idx}"
+            evidence_registry[pid] = {
+                "id": pid,
+                "type": "academic_paper",
+                "label": f"{p.get('title', '')[:60]} ({p.get('year') or 'n.d.'})",
+                "doi": p.get("doi"),
+                "url": p.get("url"),
+                "category": p.get("category"),
+            }
+
     return interpret_with_deepseek(
         task=req.task,
         target_language=req.targetLanguage,
@@ -557,19 +617,23 @@ def ai_interpret(req: AIInterpretRequest) -> Dict[str, Any]:
             "musicbrainz": discovery_data.get("musicbrainz"),
             "academicPapers": [
                 {
+                    "citationId": f"PAPER_{idx}",
                     "title": p["title"],
                     "authors": p["authors"],
                     "year": p["year"],
                     "doi": p["doi"],
                     "url": p["url"],
+                    "category": p.get("category"),
+                    "directlyMentionsTrack": p.get("directlyMentionsTrack"),
                     "abstract": p.get("abstract", "")[:240],
                 }
-                for p in (discovery_data.get("academicPapers") or [])[:5]
+                for idx, p in enumerate((discovery_data.get("academicPapers") or [])[:6], start=1)
             ],
             "webResults": (discovery_data.get("webSearch") or {}).get("results", [])[:4],
         }
         if discovery_data
         else None,
+        evidence_registry=evidence_registry,
         custom_prompt=req.customPrompt,
     )
 

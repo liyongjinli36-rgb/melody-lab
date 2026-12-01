@@ -18,6 +18,7 @@ interface Props {
   discovery?: DiscoveryResult | null;
   researchMode: ResearchMode;
   exampleLoaded: boolean;
+  onJumpToEvidence?: (tab?: 'melody' | 'harmony' | 'rhythm' | 'lyrics') => void;
 }
 
 export const OverviewTab: React.FC<Props> = ({
@@ -27,6 +28,7 @@ export const OverviewTab: React.FC<Props> = ({
   discovery,
   researchMode,
   exampleLoaded,
+  onJumpToEvidence,
 }) => {
   const { engine } = useAudio();
   const { lang } = useI18n();
@@ -64,7 +66,8 @@ export const OverviewTab: React.FC<Props> = ({
   const shift = alignment?.bestShiftSemitones ?? 0;
   const covA = alignment?.coverageA ?? 0;
   const covB = alignment?.coverageB ?? 0;
-  const covMaxPct = Math.round(Math.max(covA, covB) * 100);
+  const covAPct = Math.round(covA * 100);
+  const covBPct = Math.round(covB * 100);
   const segCount = alignment?.matchedSegments?.length ?? 0;
   const alignQualityLabelZh =
     alignment?.alignmentQuality === 'strong'
@@ -75,8 +78,18 @@ export const OverviewTab: React.FC<Props> = ({
 
   const melDim = comparison.dimensions.find((d) => d.id === 'melody_correspondence');
   const harmDim = comparison.dimensions.find((d) => d.id === 'harmony_correspondence');
+  const tempoDim = comparison.dimensions.find((d) => d.id === 'tempo_rhythm');
   const melScorePct = melDim?.score !== null && melDim?.score !== undefined ? Math.round(melDim.score * 100) : null;
+  const noteEvPct =
+    melDim?.details?.noteEventMatchRate !== null && melDim?.details?.noteEventMatchRate !== undefined
+      ? Math.round(melDim.details.noteEventMatchRate * 100)
+      : null;
+  const intervalPct =
+    melDim?.details?.intervalMatchRate !== null && melDim?.details?.intervalMatchRate !== undefined
+      ? Math.round(melDim.details.intervalMatchRate * 100)
+      : null;
   const rootMatchPct = harmDim?.rootMatchRate !== null && harmDim?.rootMatchRate !== undefined ? Math.round(harmDim.rootMatchRate * 100) : null;
+  const exactMatchPct = harmDim?.score !== null && harmDim?.score !== undefined ? Math.round(harmDim.score * 100) : null;
 
   const bpmA = anA?.features?.bpm ?? 0;
   const bpmB = anB?.features?.bpm ?? 0;
@@ -86,7 +99,7 @@ export const OverviewTab: React.FC<Props> = ({
 
   const localizedUnrelatedMsg =
     lang === 'zh'
-      ? '检测到两首歌声学对齐较弱。当前录音未呈现出稳定的主旋律或和声序列对应，请勿仅凭少量指标推断存在改编关系。'
+      ? '检测到两首歌声学对齐较弱或核心旋律差距很大。当前录音未呈现出稳定的主旋律或和声序列对应，请勿仅凭个别局部特征推断存在改编关系。'
       : comparison.unrelatedMessage;
 
   const localizedPreserved =
@@ -94,9 +107,9 @@ export const OverviewTab: React.FC<Props> = ({
       ? comparison.unrelatedWarning
         ? '两份录音之间未确认稳定共享的旋律线条或和声进行。'
         : [
-            `全曲约 ${covMaxPct}% 的区段保持了相同的和声结构骨架`,
-            melScorePct !== null && melScorePct >= 45 ? `对齐后的主唱旋律走向（±1 半音音高匹配 ${melScorePct}%）` : null,
-            rootMatchPct !== null && rootMatchPct >= 65 ? `基本和弦根音骨架（根音一致率 ${rootMatchPct}%）` : null,
+            `Track A ${covAPct}% 与 Track B ${covBPct}% 的区间在和声结构上可对齐`,
+            melScorePct !== null && melScorePct >= 45 ? `对齐后人声音高走势（±1.0 半音一致率 ${melScorePct}%）` : null,
+            rootMatchPct !== null && rootMatchPct >= 65 ? `基本和弦根音进行（根音一致率 ${rootMatchPct}%）` : null,
           ]
             .filter(Boolean)
             .join('；') + '。'
@@ -108,8 +121,8 @@ export const OverviewTab: React.FC<Props> = ({
         ? `两曲在音高轮廓、和声进行及速度（${bpmA.toFixed(1)} vs ${bpmB.toFixed(1)} BPM）上存在显著差异。`
         : [
             shift !== 0 ? `整体音调中心移调了 ${shift >= 0 ? `+${shift}` : shift} 个半音（Track B 相对 A）` : null,
-            Math.abs(bpmA - bpmB) >= 1.5 ? `速度节奏微调（${bpmA.toFixed(1)} vs ${bpmB.toFixed(1)} BPM）` : null,
-            '演唱语种、男女声音域音色及配器编曲细节',
+            Math.abs(bpmA - bpmB) >= 1.5 ? `速度节奏差异（${bpmA.toFixed(1)} vs ${bpmB.toFixed(1)} BPM）` : null,
+            '演唱语种、音域音色及配器声部比例',
           ]
             .filter(Boolean)
             .join('；') + '。'
@@ -123,8 +136,8 @@ export const OverviewTab: React.FC<Props> = ({
       ? discovery!.musicbrainz.sharedWorkEvidence.join(' ')
       : lang === 'zh'
         ? comparison.unrelatedWarning
-          ? '单从音频声学结果无法支持改编关系；请在下方第 04 节检索 MusicBrainz 与学术文献核实历史来源。'
-          : '较强的移调声学对齐说明两曲共享音乐母本材料；可在下方第 04 节进一步核验唱片版权、作曲署名与历史文献。'
+          ? '单从音频声学结果无法支持改编关系；请在页面下方「历史检索与文献」查询 MusicBrainz 与学术文献核实。'
+          : '较强的移调声学对齐说明两曲共享音乐材料；请在页面下方「历史检索与文献」独立核验版权、作曲署名与学术资料。'
         : comparison.researchSynthesis.whatConnectsThem;
 
   const localizeDimension = (dim: (typeof comparison.dimensions)[number]) => {
@@ -141,31 +154,33 @@ export const OverviewTab: React.FC<Props> = ({
     if (dim.id === 'melody_correspondence') {
       const meanErr = dim.details?.meanSemitoneError;
       const overlap = dim.details?.validVocalCoverage;
+      const evFrames = dim.details?.evaluatedFrames ?? 0;
+      const evNotes = dim.details?.evaluatedNotePairs ?? 0;
       const oct = dim.details?.octaveFoldSemitones ?? 0;
       const conclusion =
         dim.status === 'insufficient_vocal_signal'
-          ? '至少有一首曲目缺少清晰可识别的主唱人声信号（例如纯伴奏或强打击乐），系统已隐藏旋律相似度以免产生误导。'
+          ? '至少有一首曲目缺少清晰可识别的主唱人声信号（例如纯伴奏或强打击乐），系统已留空此项以避免误导。'
           : dim.status === 'no_aligned_segments'
-            ? '未找到连续对应的和声/结构区间，无法建立可靠的对齐旋律匹配度。'
+            ? '未找到连续对应的和声/结构区间，无法建立可靠的对齐旋律比对。'
             : pct !== null && pct >= 72
-              ? `强旋律对应：移调 ${shift >= 0 ? `+${shift}` : shift} 半音${oct !== 0 ? `并折叠 ${oct > 0 ? `+${oct}` : oct} 半音男女八度差` : ''}后，${pct}% 的对齐人声音高吻合（±1 半音内）。`
+              ? `强人声音高对应：移调 ${shift >= 0 ? `+${shift}` : shift} 半音${oct !== 0 ? `并折叠 ${oct > 0 ? `+${oct}` : oct} 半音男女八度差` : ''}后，${pct}% 的有效人声帧落在 ±1.0 半音内。`
               : pct !== null && pct >= 45
-                ? `部分旋律吻合（±1 半音音高匹配 ${pct}%）：装饰滑音、咬字顿挫或混音残留伴奏压低了逐帧精确重合比例。`
-                : `对齐后主旋律吻合度较低（仅 ${pct ?? 0}% 在 ±1 半音内），两首录音未呈现出持续一致的主唱旋律。`;
+                ? `中等/部分旋律对应（±1.0 半音人声音高一致率 ${pct}%）：颤音、装饰滑音或混音残留伴奏会压低逐帧重合度，需结合下方的音符事件与音程曲线查看。`
+                : `对齐后人声音高一致率较低（仅 ${pct ?? 0}% 在 ±1.0 半音内），两首歌的主唱旋律明显不同。`;
       const numeric =
         pct !== null && meanErr !== undefined && overlap !== undefined
-          ? `音高匹配 (±1 半音): ${pct}% · 平均误差: ${Number(meanErr).toFixed(2)} 半音 · 人声有效重叠: ${Math.round(Number(overlap) * 100)}%`
-          : `检测状态: ${dim.status === 'insufficient_vocal_signal' ? '主唱人声信号不足' : dim.status}`;
+          ? `人声音高一致 (±1.0 st): ${pct}%（${evFrames} 帧）${noteEvPct !== null ? ` · 音符事件匹配: ${noteEvPct}%（${evNotes} 对）` : ''}${intervalPct !== null ? ` · 相对音程: ${intervalPct}%` : ''} · 误差: ${Number(meanErr).toFixed(2)} st · 重叠率: ${Math.round(Number(overlap) * 100)}%`
+          : `检测状态: ${dim.status === 'insufficient_vocal_signal' ? '主唱人声信号不足 (N/A)' : dim.status}`;
       const musical =
         pct !== null
-          ? `在 ${segCount} 段对齐区间内对共同发声帧逐一比对（见第 02 节旋律叠加图）。`
-          : '请先确认两条音轨均包含主唱人声（建议开启 Demucs 人声分离）。';
+          ? `在 ${segCount} 段对齐区间内对共同发声人声帧及对应音符事件逐一检验（见下文「Melody · 旋律」标签）。`
+          : '请确认两条音轨均包含主唱人声（建议开启 Demucs 人声分离）。';
       return {
         conclusion,
         numeric,
         musical,
-        method: '在分离人声（E2–A5）提取 pYIN F0 旋律线 → 按 DTW 时间映射对齐 → 搜索最佳半音移调并自动折叠八度差。',
-        limits: '颤音、滑音装饰或未分离混音会降低逐帧重合率；当人声有效覆盖过低时自动禁用打分。',
+        method: '从分离人声（E2–A5）提取 pYIN F0 → 按 DTW 时间映射对齐 → 移调并折叠八度差 → 严格 ±1.0 半音帧一致率 + 音符事件与相对音程检验。',
+        limits: '人声音高一致率按 0.30s 帧比对，不同于逐字乐谱同分；颤音与滑音装饰自然拉低精确一致比例，请同时参考相对音程与局部曲线。',
       };
     }
 
@@ -179,18 +194,18 @@ export const OverviewTab: React.FC<Props> = ({
       return {
         conclusion:
           rMatch !== null && pct !== null
-            ? `将 Track B 按 ${shift >= 0 ? `+${shift}` : shift} 半音移调对齐后，${rMatch}% 的和弦根音一致，其中 ${pct}% 连同大/小/七和弦性质也完全一致。`
+            ? `旋律可以理解为哼唱线条，和弦则是背后的和声支撑。移调 ${shift >= 0 ? `+${shift}` : shift} 半音后，${rMatch}% 的窗口根音相同，但仅 ${pct}% 连同大/小/七和弦性质完全一致（不代表所有完整和弦都相同）。`
             : '对齐区间内有效和弦窗口不足，无法评估和弦进行匹配度。',
         numeric:
           rMatch !== null && pct !== null
-            ? `根音一致: ${rMatch}% · 根音+性质完全一致: ${pct}% · 无和弦 (N.C.) 占比: A ${ncA}% / B ${ncB}%`
+            ? `根音一致: ${rMatch}% · 根音+性质完全一致: ${pct}% · 参与比对: ${countMatched} 窗口 · N.C.: A ${ncA}% / B ${ncB}%`
             : `N.C. 占比: A ${ncA}% / B ${ncB}%`,
         musical:
           countMatched > 0
-            ? `在 ${countMatched} 个对齐节拍窗口中，${rootCount} 处根音相同、${exactCount} 处根音与性质全同（详见第 02 节双行和弦时间轴）。`
+            ? `在 ${countMatched} 个对齐节拍窗口中，${rootCount} 处根音相同、${exactCount} 处根音与性质全同（详见「Harmony · 和弦」连续时间轴）。`
             : '暂无可对比的对齐和弦窗口。',
-        method: '以节拍同步 CQT 对照大三/小三/属七/减/增及 N.C. 模板（匹配度 < 0.58 记为 N.C.），移调后逐拍比对。',
-        limits: '和弦模板识别难以区分低音转位（斜杠和弦）或复杂延伸音，识别差异不等同于编曲者刻意替换和弦。',
+        method: '节拍同步 CQT 对照三和弦/七和弦/N.C. 模板（匹配度 < 0.58 记为 N.C.），移调后逐拍比对。',
+        limits: '模板识别难以区分斜杠转位低音与爵士延伸音；识别差异绝不直接等同于编曲者刻意替换和弦。',
       };
     }
 
@@ -204,12 +219,12 @@ export const OverviewTab: React.FC<Props> = ({
       return {
         conclusion:
           segCount > 0
-            ? `当 Track B 移调 ${shift >= 0 ? `+${shift}` : shift} 个半音时达到最佳对齐，在 ${segCount} 个对应乐段中呈现${alignQualityLabelZh}（覆盖率 ${covMaxPct}%）。`
+            ? `当 Track B 移调 ${shift >= 0 ? `+${shift}` : shift} 半音时达到最佳对齐，在 ${segCount} 个对应乐段中呈现${alignQualityLabelZh}：覆盖了 Track A 的 ${covAPct}% 与 Track B 的 ${covBPct}%（两者分开计算，避免短片段掩盖全曲差异）。`
             : '对齐很弱：未找到连续 ≥ 6 秒且余弦相似度 ≥ 0.78 的匹配乐段。',
-        numeric: `最佳移调: ${shift >= 0 ? `+${shift}` : shift} 半音 · 覆盖率 A: ${Math.round(covA * 100)}% / B: ${Math.round(covB * 100)}% · 平均 Chroma: ${meanChr}`,
+        numeric: `最佳移调: ${shift >= 0 ? `+${shift}` : shift} 半音 · 覆盖率 A: ${covAPct}% · 覆盖率 B: ${covBPct}% · 匹配 Chroma: ${meanChr}`,
         musical: `对应时间区间：${segText}`,
-        method: '枚举 12 种半音移调并执行受路径斜率约束的 CQT 逐帧 DTW 对齐（局部阈值 ≥ 0.78，最短段 ≥ 6 秒）。',
-        limits: '若两首无关歌曲恰巧采用常见流行和弦循环（如 I–V–vi–IV），仍可能产生局部 Chroma 重叠，须结合主旋律与历史文献判断。',
+        method: '枚举 12 种半音移调并执行支持局部子序列的 CQT DTW 对齐；分别统计占 Track A 和 Track B 总时长的比例。',
+        limits: '对齐覆盖率仅反映和声轮廓相似的时间占比，不能等同于旋律完全保留率；无关歌曲也可能因相同 I–V–vi–IV 和弦产生局部匹配。',
       };
     }
 
@@ -222,13 +237,80 @@ export const OverviewTab: React.FC<Props> = ({
         ? `对齐乐段总时长比例 (B/A)：${(sumB / sumA).toFixed(2)}x`
         : `全曲总时长对照：${a.durationSec.toFixed(1)}s vs ${b.durationSec.toFixed(1)}s`;
     return {
-      conclusion: `Track A（${bpmA.toFixed(1)} BPM）与 Track B（${bpmB.toFixed(1)} BPM）的主拍速度差异为 ${bpmDiffPct.toFixed(1)}%。`,
-      numeric: `规范化主拍: ${bpmA.toFixed(1)} vs ${bpmB.toFixed(1)} BPM（差 ${bpmDiffPct.toFixed(1)}%）· 原始追踪: ${rawBpmA} vs ${rawBpmB} BPM`,
+      conclusion: `Track A（主拍 ${bpmA.toFixed(1)} BPM）与 Track B（主拍 ${bpmB.toFixed(1)} BPM）速度差异为 ${bpmDiffPct.toFixed(1)}%。`,
+      numeric: `候选主拍: ${bpmA.toFixed(1)} vs ${bpmB.toFixed(1)} BPM（差 ${bpmDiffPct.toFixed(1)}%）· 原始追踪: ${rawBpmA} vs ${rawBpmB} BPM`,
       musical: ratioStr,
-      method: '基于起音节拍追踪（Beat Tracking），并将倍拍自动归约至抒情/中板主拍区间 [56, 114] BPM。',
-      limits: '相近的 BPM 在流行抒情曲中极为普遍，速度接近本身绝对不能作为改编证据。',
+      method: '基于 Tempogram 频谱自相关对比半拍 / 原始 / 倍拍候选强度，避免简单硬切 114 BPM 导致快歌误判。',
+      limits: '相近的 BPM 或半倍速关系（如 68 vs 136 BPM）在流行曲中极为普遍，永远不能用于证明改编。',
     };
   };
+
+  // Multi-metric visual comparison chart items (strictly separated scales & denominators; N/A never rendered as 0%)
+  const barMetrics: {
+    id: string;
+    label: string;
+    scaleTag: string;
+    pct: number | null;
+    color: string;
+    targetTab: 'melody' | 'harmony' | 'rhythm' | 'lyrics';
+  }[] = [
+    {
+      id: 'pitch_agree',
+      label: lang === 'zh' ? '人声音高一致率 (±1.0 半音)' : 'Aligned Vocal Pitch Agreement (±1.0 st)',
+      scaleTag: lang === 'zh' ? '比例 · 对齐人声帧' : 'Rate · Voiced Frames',
+      pct: melScorePct,
+      color: '#5AA382',
+      targetTab: 'melody',
+    },
+    {
+      id: 'interval_match',
+      label: lang === 'zh' ? '相对音程走势一致率' : 'Relative Interval Match Rate',
+      scaleTag: lang === 'zh' ? '比例 · 音符事件' : 'Rate · Note Events',
+      pct: intervalPct,
+      color: '#6BB899',
+      targetTab: 'melody',
+    },
+    {
+      id: 'chord_root',
+      label: lang === 'zh' ? '移调后和弦根音一致率' : 'Transposed Chord Root Match',
+      scaleTag: lang === 'zh' ? '比例 · 有效和弦窗' : 'Rate · Chord Windows',
+      pct: rootMatchPct,
+      color: '#C8A977',
+      targetTab: 'harmony',
+    },
+    {
+      id: 'chord_exact',
+      label: lang === 'zh' ? '和弦根音+性质完全一致率' : 'Chord Root + Quality Match',
+      scaleTag: lang === 'zh' ? '比例 · 有效和弦窗' : 'Rate · Chord Windows',
+      pct: exactMatchPct,
+      color: '#D4894A',
+      targetTab: 'harmony',
+    },
+    {
+      id: 'cov_a',
+      label: lang === 'zh' ? `Track A 被匹配时长占比` : `Track A Matched Coverage`,
+      scaleTag: lang === 'zh' ? '覆盖率 · 占 A 总长' : 'Coverage · of Track A',
+      pct: covAPct,
+      color: '#5D93C4',
+      targetTab: 'melody',
+    },
+    {
+      id: 'cov_b',
+      label: lang === 'zh' ? `Track B 被匹配时长占比` : `Track B Matched Coverage`,
+      scaleTag: lang === 'zh' ? '覆盖率 · 占 B 总长' : 'Coverage · of Track B',
+      pct: covBPct,
+      color: '#D4894A',
+      targetTab: 'melody',
+    },
+    {
+      id: 'tempo_prox',
+      label: lang === 'zh' ? '主拍速度接近度' : 'Tempo Pacing Proximity',
+      scaleTag: lang === 'zh' ? '相对接近度 · BPM' : 'Proximity · BPM',
+      pct: tempoDim?.score !== null && tempoDim?.score !== undefined ? Math.round(tempoDim.score * 100) : null,
+      color: '#9CA3AF',
+      targetTab: 'rhythm',
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -305,6 +387,53 @@ export const OverviewTab: React.FC<Props> = ({
             <span>{pendingItems[0]}</span>
           </div>
         )}
+      </div>
+
+      {/* Multi-Metric Visual Comparison Chart (Distinct Scales · Click Row to Inspect Evidence) */}
+      <div className="studio-surface p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-medium text-[#F2F1EE]">
+              {lang === 'zh' ? '多维音乐指标对照图（分母独立计算，缺省标 N/A · 点击跳转证据）' : 'Multi-Dimension Quantitative Profile (Distinct Denominators · Click Any Row to Jump)'}
+            </h3>
+            <p className="text-[11px] text-[#9CA3AF]">
+              {lang === 'zh'
+                ? '“一致率”“覆盖率”与“接近度”属于不同计算尺度，平台不强行合并为单一“总相似度”。'
+                : 'Rates, time-coverage proportions, and tempo proximity measure distinct aspects—never collapsed into a single arbitrary song score.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {barMetrics.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onJumpToEvidence?.(m.targetTab)}
+              className="w-full text-left studio-inset px-3 py-2 hover:border-[#C8A977]/45 border border-transparent transition-colors group"
+            >
+              <div className="flex items-center justify-between gap-3 text-xs mb-1">
+                <span className="text-[#F2F1EE] group-hover:text-[#C8A977] transition-colors">{m.label}</span>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="text-[10px] text-[#6B7280] hidden sm:inline">{m.scaleTag}</span>
+                  <span className="font-mono-tabular text-xs font-medium text-[#F2F1EE] w-10 text-right">
+                    {m.pct !== null ? `${m.pct}%` : 'N/A'}
+                  </span>
+                </div>
+              </div>
+              <div className="h-2 rounded-full bg-white/6 overflow-hidden">
+                {m.pct !== null ? (
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{ width: `${Math.max(2, m.pct)}%`, backgroundColor: m.color }}
+                  />
+                ) : (
+                  <div className="h-full w-full bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgba(255,255,255,0.04)_6px,rgba(255,255,255,0.04)_12px)]" />
+                )}
+              </div>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* 4 Reliable Core Metrics — Each with 4 Explanatory Layers */}

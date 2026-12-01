@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Play, Pause, ArrowLeftRight, Repeat, Plus, Link2 } from 'lucide-react';
-import { AlignmentResult, TrackSlot, UploadedTrack } from '@/types/lab';
+import { AlignmentResult, SelectedWindow, TrackSlot, UploadedTrack } from '@/types/lab';
 import { api } from '@/api/client';
 import { useAudio } from '@/audio/AudioContext';
 import { useI18n } from '@/i18n/I18nContext';
@@ -9,6 +9,8 @@ import { WaveformCanvas } from '@/components/viz/WaveformCanvas';
 interface Props {
   tracks: Partial<Record<TrackSlot, UploadedTrack>>;
   alignment?: AlignmentResult | null;
+  selectedWindow?: SelectedWindow | null;
+  onSelectWindow?: (win: SelectedWindow | null) => void;
   onAlignmentUpdated?: (al: AlignmentResult) => void;
 }
 
@@ -53,7 +55,13 @@ function mapTimeBtoA(tB: number, timeMap: { tA: number; tB: number }[]): number 
   return null;
 }
 
-export const DualPlayerPanel: React.FC<Props> = ({ tracks, alignment, onAlignmentUpdated }) => {
+export const DualPlayerPanel: React.FC<Props> = ({
+  tracks,
+  alignment,
+  selectedWindow,
+  onSelectWindow,
+  onAlignmentUpdated,
+}) => {
   const { engine, state } = useAudio();
   const { lang } = useI18n();
   const [anchorFormOpen, setAnchorFormOpen] = useState(false);
@@ -150,15 +158,26 @@ export const DualPlayerPanel: React.FC<Props> = ({ tracks, alignment, onAlignmen
           <span>
             {alignment && alignment.matchedSegments.length > 0
               ? lang === 'zh'
-                ? `双时间轴已对齐（最佳移调 ${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} 半音 · 覆盖 ${Math.round(alignment.coverageA * 100)}%）`
-                : `Aligned Dual Timelines (${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} st · ${Math.round(alignment.coverageA * 100)}% coverage)`
+                ? `双歌曲同步时间轴（移调 ${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} 半音 · 覆盖 A ${Math.round(alignment.coverageA * 100)}% / B ${Math.round(alignment.coverageB * 100)}%）`
+                : `Synchronized Dual Timeline (${alignment.bestShiftSemitones >= 0 ? '+' : ''}${alignment.bestShiftSemitones} st · Cov A ${Math.round(alignment.coverageA * 100)}% / B ${Math.round(alignment.coverageB * 100)}%)`
               : lang === 'zh'
-                ? '双歌曲真实波形对照播放器'
-                : 'Dual-Track Real PCM Waveform Player'}
+                ? '双歌曲真实波形对照时间轴'
+                : 'Dual-Track Real PCM Waveform Timeline'}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {selectedWindow && (
+            <button
+              type="button"
+              onClick={() => onSelectWindow?.(null)}
+              className="px-2.5 py-1 rounded-md text-xs text-[#5AA382] bg-[#5AA382]/12 border border-[#5AA382]/35 hover:bg-[#5AA382]/20"
+            >
+              {lang === 'zh'
+                ? `局部分析中 (${fmtTime(selectedWindow.startA)}–${fmtTime(selectedWindow.endA)}) · 返回全曲`
+                : `Focused (${fmtTime(selectedWindow.startA)}–${fmtTime(selectedWindow.endA)}) · Full Song`}
+            </button>
+          )}
           {state.loopRange && (
             <button
               type="button"
@@ -245,6 +264,108 @@ export const DualPlayerPanel: React.FC<Props> = ({ tracks, alignment, onAlignmen
         })}
       </div>
 
+      {/* Interactive Cross-Song Alignment Ribbon Bridge (connects Track A & Track B waveforms) */}
+      {trkA && trkB && alignment && (alignment.matchedSegments.length > 0 || (alignment.unmatchedSegmentsA?.length ?? 0) > 0) && (
+        <div className="studio-inset px-3 py-2 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#9CA3AF]">
+            <span>
+              {lang === 'zh'
+                ? '对应乐段连线图（点击任意彩色连线区域即可聚焦下方所有图表到该乐段）'
+                : 'Alignment Ribbon Bridge (Click any connected region below to synchronize all charts to that phrase window)'}
+            </span>
+            <div className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2 rounded-xs bg-[#5AA382]/55 inline-block" />
+                {lang === 'zh' ? '匹配区域' : 'Matched'}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2 rounded-xs bg-white/10 inline-block" />
+                {lang === 'zh' ? '未匹配区间' : 'Unmatched'}
+              </span>
+            </div>
+          </div>
+
+          <svg viewBox="0 0 1000 58" className="w-full h-14 overflow-visible">
+            {/* Base timelines A (top) & B (bottom) */}
+            <rect x="0" y="2" width="1000" height="8" rx="3" fill="rgba(255,255,255,0.06)" />
+            <rect x="0" y="48" width="1000" height="8" rx="3" fill="rgba(255,255,255,0.06)" />
+
+            {/* Unmatched regions A/B in muted amber/slate */}
+            {(alignment.unmatchedSegmentsA ?? []).map((u, idx) => {
+              const x0 = (u.startSec / Math.max(1, trkA.durationSec)) * 1000;
+              const w = Math.max(2, ((u.endSec - u.startSec) / Math.max(1, trkA.durationSec)) * 1000);
+              return <rect key={`ua-${idx}`} x={x0} y="2" width={w} height="8" rx="2" fill="rgba(255,255,255,0.09)" />;
+            })}
+            {(alignment.unmatchedSegmentsB ?? []).map((u, idx) => {
+              const x0 = (u.startSec / Math.max(1, trkB.durationSec)) * 1000;
+              const w = Math.max(2, ((u.endSec - u.startSec) / Math.max(1, trkB.durationSec)) * 1000);
+              return <rect key={`ub-${idx}`} x={x0} y="48" width={w} height="8" rx="2" fill="rgba(255,255,255,0.09)" />;
+            })}
+
+            {/* Connecting ribbons linking Track A [startA..endA] to Track B [startB..endB] */}
+            {alignment.matchedSegments.map((seg) => {
+              const ax0 = (seg.startA / Math.max(1, trkA.durationSec)) * 1000;
+              const ax1 = (seg.endA / Math.max(1, trkA.durationSec)) * 1000;
+              const bx0 = (seg.startB / Math.max(1, trkB.durationSec)) * 1000;
+              const bx1 = (seg.endB / Math.max(1, trkB.durationSec)) * 1000;
+              const isSelected = selectedWindow?.id === seg.id;
+              const fill = isSelected
+                ? 'rgba(200, 169, 119, 0.42)'
+                : `rgba(90, 163, 130, ${Math.max(0.18, (seg.chromaScore - 0.5) * 0.65).toFixed(2)})`;
+              const stroke = isSelected ? '#C8A977' : 'rgba(90, 163, 130, 0.55)';
+              const pathD = `M ${ax0} 10 L ${ax1} 10 C ${ax1} 28, ${bx1} 30, ${bx1} 48 L ${bx0} 48 C ${bx0} 30, ${ax0} 28, ${ax0} 10 Z`;
+              return (
+                <g
+                  key={seg.id}
+                  onClick={() =>
+                    onSelectWindow?.(
+                      isSelected
+                        ? null
+                        : {
+                            id: seg.id,
+                            label: seg.label,
+                            startA: seg.startA,
+                            endA: seg.endA,
+                            startB: seg.startB,
+                            endB: seg.endB,
+                          }
+                    )
+                  }
+                  className="cursor-pointer transition-opacity hover:opacity-100"
+                >
+                  <title>{`${seg.label}: A ${fmtTime(seg.startA)}–${fmtTime(seg.endA)} ↔ B ${fmtTime(seg.startB)}–${fmtTime(seg.endB)} (Chroma ${(seg.chromaScore * 100).toFixed(0)}%)`}</title>
+                  <rect x={ax0} y="2" width={Math.max(3, ax1 - ax0)} height="8" rx="2" fill="#5D93C4" />
+                  <rect x={bx0} y="48" width={Math.max(3, bx1 - bx0)} height="8" rx="2" fill="#D4894A" />
+                  <path d={pathD} fill={fill} stroke={stroke} strokeWidth={isSelected ? 1.5 : 0.8} />
+                </g>
+              );
+            })}
+
+            {/* Mirrored cursor markers */}
+            {trkA && (
+              <line
+                x1={(syncedCursorA / Math.max(1, trkA.durationSec)) * 1000}
+                y1="0"
+                x2={(syncedCursorA / Math.max(1, trkA.durationSec)) * 1000}
+                y2="14"
+                stroke="#F2F1EE"
+                strokeWidth="2"
+              />
+            )}
+            {trkB && (
+              <line
+                x1={(syncedCursorB / Math.max(1, trkB.durationSec)) * 1000}
+                y1="44"
+                x2={(syncedCursorB / Math.max(1, trkB.durationSec)) * 1000}
+                y2="58"
+                stroke="#F2F1EE"
+                strokeWidth="2"
+              />
+            )}
+          </svg>
+        </div>
+      )}
+
       {/* Matched Corresponding Phrase Anchors */}
       {trkA && trkB && alignment && (
         <div className="pt-3 hairline-t space-y-2.5">
@@ -295,51 +416,94 @@ export const DualPlayerPanel: React.FC<Props> = ({ tracks, alignment, onAlignmen
 
           {phrases.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              {phrases.slice(0, 8).map((ph) => (
-                <div key={ph.id} className="studio-inset p-2.5 space-y-2">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[#F2F1EE] font-medium">{ph.label}</span>
-                    <span className="font-mono-tabular text-[10px] text-[#5AA382]">
-                      {Math.round(ph.chromaScore * 100)}%
-                    </span>
+              {phrases.slice(0, 8).map((ph) => {
+                const isSel = selectedWindow?.id === ph.id;
+                return (
+                  <div
+                    key={ph.id}
+                    className={`studio-inset p-2.5 space-y-2 border transition-colors ${
+                      isSel ? 'border-[#C8A977]/60 bg-[#C8A977]/5' : 'border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectWindow?.(
+                            isSel
+                              ? null
+                              : {
+                                  id: ph.id,
+                                  label: ph.label,
+                                  startA: ph.startA,
+                                  endA: ph.endA,
+                                  startB: ph.startB,
+                                  endB: ph.endB,
+                                }
+                          )
+                        }
+                        className="text-[#F2F1EE] font-medium hover:text-[#C8A977] text-left"
+                      >
+                        {ph.label} {isSel ? '✓' : ''}
+                      </button>
+                      <span className="font-mono-tabular text-[10px] text-[#5AA382]">
+                        {Math.round(ph.chromaScore * 100)}%
+                      </span>
+                    </div>
+                    <div className="font-mono-tabular text-[10px] text-[#9CA3AF]">
+                      A {fmtTime(ph.startA)}–{fmtTime(ph.endA)} ↔ B {fmtTime(ph.startB)}–{fmtTime(ph.endB)}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectWindow?.({
+                            id: ph.id,
+                            label: ph.label,
+                            startA: ph.startA,
+                            endA: ph.endA,
+                            startB: ph.startB,
+                            endB: ph.endB,
+                          });
+                          void engine.playUrl(`/api/tracks/${trkA.trackId}/audio/working`, {
+                            label: `A · ${ph.label}`,
+                            color: COLORS.A,
+                            trackId: trkA.trackId,
+                            startSec: ph.startA,
+                            loopRange: [ph.startA, ph.endA],
+                          });
+                        }}
+                        className="flex-1 py-1 rounded bg-[#5D93C4]/15 hover:bg-[#5D93C4]/25 text-[10px] text-[#F2F1EE]"
+                      >
+                        Play A
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectWindow?.({
+                            id: ph.id,
+                            label: ph.label,
+                            startA: ph.startA,
+                            endA: ph.endA,
+                            startB: ph.startB,
+                            endB: ph.endB,
+                          });
+                          void engine.playUrl(`/api/tracks/${trkB.trackId}/audio/working`, {
+                            label: `B · ${ph.label}`,
+                            color: COLORS.B,
+                            trackId: trkB.trackId,
+                            startSec: ph.startB,
+                            loopRange: [ph.startB, ph.endB],
+                          });
+                        }}
+                        className="flex-1 py-1 rounded bg-[#D4894A]/15 hover:bg-[#D4894A]/25 text-[10px] text-[#F2F1EE]"
+                      >
+                        Play B
+                      </button>
+                    </div>
                   </div>
-                  <div className="font-mono-tabular text-[10px] text-[#9CA3AF]">
-                    A {fmtTime(ph.startA)}–{fmtTime(ph.endA)} ↔ B {fmtTime(ph.startB)}–{fmtTime(ph.endB)}
-                  </div>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void engine.playUrl(`/api/tracks/${trkA.trackId}/audio/working`, {
-                          label: `A · ${ph.label}`,
-                          color: COLORS.A,
-                          trackId: trkA.trackId,
-                          startSec: ph.startA,
-                          loopRange: [ph.startA, ph.endA],
-                        })
-                      }
-                      className="flex-1 py-1 rounded bg-[#5D93C4]/15 hover:bg-[#5D93C4]/25 text-[10px] text-[#F2F1EE]"
-                    >
-                      Play A
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void engine.playUrl(`/api/tracks/${trkB.trackId}/audio/working`, {
-                          label: `B · ${ph.label}`,
-                          color: COLORS.B,
-                          trackId: trkB.trackId,
-                          startSec: ph.startB,
-                          loopRange: [ph.startB, ph.endB],
-                        })
-                      }
-                      className="flex-1 py-1 rounded bg-[#D4894A]/15 hover:bg-[#D4894A]/25 text-[10px] text-[#F2F1EE]"
-                    >
-                      Play B
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

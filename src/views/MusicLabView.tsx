@@ -5,6 +5,7 @@ import {
   DiscoveryResult,
   LyricsPayload,
   ResearchMode,
+  SelectedWindow,
   TrackSlot,
   UploadedTrack,
 } from '@/types/lab';
@@ -14,7 +15,7 @@ import { UploadDeck } from '@/components/lab/UploadDeck';
 import { DualPlayerPanel } from '@/components/lab/DualPlayerPanel';
 import { JobProgressStrip } from '@/components/lab/JobProgressStrip';
 import { OverviewTab } from '@/components/lab/OverviewTab';
-import { MusicalEvidenceTab } from '@/components/lab/MusicalEvidenceTab';
+import { EvidenceSubTab, MusicalEvidenceTab } from '@/components/lab/MusicalEvidenceTab';
 import { HistorySourcesTab } from '@/components/lab/HistorySourcesTab';
 import { StemsMixingTab } from '@/components/lab/StemsMixingTab';
 
@@ -46,6 +47,8 @@ export const MusicLabView: React.FC<Props> = ({
   const [job, setJob] = useState<AnalysisJob | null>(null);
   const [lyricsByTrack, setLyricsByTrack] = useState<Record<string, LyricsPayload>>({});
   const [discovery, setDiscovery] = useState<DiscoveryResult | null>(null);
+  const [selectedWindow, setSelectedWindow] = useState<SelectedWindow | null>(null);
+  const [activeEvidenceTab, setActiveEvidenceTab] = useState<EvidenceSubTab>('melody');
   const hydratedRef = useRef(false);
 
   const hydrateFromWorkspace = async (): Promise<{
@@ -228,6 +231,7 @@ export const MusicLabView: React.FC<Props> = ({
     try {
       const started = await api.startAnalysis(ids, { forceRecompute, runStems });
       setJob(started);
+      setSelectedWindow(null);
       // Kick off MusicBrainz & academic paper lookup in parallel without blocking audio analysis
       void api.runDiscovery(ids[0], ids[1], false).then(setDiscovery).catch(() => {});
     } catch (err) {
@@ -251,11 +255,11 @@ export const MusicLabView: React.FC<Props> = ({
   const activeAlignment: AlignmentResult | null =
     (primaryPairKey && job?.results.alignments?.[primaryPairKey]) || null;
 
-  const sectionsMeta: { id: string; num: string; labelEn: string; labelZh: string }[] = [
-    { id: 'overview', num: '01', labelEn: 'Overview · Core Research Answers', labelZh: '01 · 研究总览与核心结论' },
-    { id: 'evidence', num: '02', labelEn: 'Musical Evidence · Alignment, Melody & Chords', labelZh: '02 · 音乐证据（对齐 / 旋律 / 和弦 / 歌词）' },
-    { id: 'studio', num: '03', labelEn: 'Audio Studio · Stems & Aligned Phrase Remix', labelZh: '03 · 分轨监听与对齐乐句混音' },
-    { id: 'history', num: '04', labelEn: 'History & Sources · Database, Academic & DeepSeek RAG', labelZh: '04 · 历史检索、学术文献与 DeepSeek 研判' },
+  const sectionsMeta: { id: string; labelEn: string; labelZh: string }[] = [
+    { id: 'overview', labelEn: 'Research Overview', labelZh: '研究总览 · 核心结论与量化对照' },
+    { id: 'evidence', labelEn: 'Musical Evidence', labelZh: '音乐证据 · 旋律 / 和弦 / 节奏 / 歌词' },
+    { id: 'studio', labelEn: 'Audio Studio', labelZh: '音频工作室 · 音源分轨与乐句混音' },
+    { id: 'history', labelEn: 'Music Discovery', labelZh: '音乐溯源 · 谱系图、文献与 DeepSeek' },
   ];
 
   const scrollToSection = (id: string) => {
@@ -294,6 +298,8 @@ export const MusicLabView: React.FC<Props> = ({
       <DualPlayerPanel
         tracks={tracks}
         alignment={activeAlignment}
+        selectedWindow={selectedWindow}
+        onSelectWindow={setSelectedWindow}
         onAlignmentUpdated={(updated) => {
           if (!primaryPairKey) return;
           setJob((prev) =>
@@ -325,7 +331,7 @@ export const MusicLabView: React.FC<Props> = ({
                 onClick={() => scrollToSection(sec.id)}
                 className="px-3.5 py-1.5 rounded-md text-xs font-medium bg-[#181B20] border border-white/10 text-[#9CA3AF] hover:text-[#F2F1EE] hover:border-[#C8A977]/45 transition-colors"
               >
-                {lang === 'zh' ? sec.labelZh : `${sec.num} · ${sec.labelEn.split(' · ')[0]}`}
+                {lang === 'zh' ? sec.labelZh.split(' · ')[0] : sec.labelEn}
               </button>
             ))}
           </nav>
@@ -343,7 +349,7 @@ export const MusicLabView: React.FC<Props> = ({
               <section id="overview" className="scroll-mt-20 space-y-4">
                 <div className="flex items-baseline justify-between pb-2 hairline-b">
                   <h2 className="text-lg font-editorial text-[#F2F1EE]">
-                    {lang === 'zh' ? sectionsMeta[0].labelZh : `${sectionsMeta[0].num} · ${sectionsMeta[0].labelEn}`}
+                    {lang === 'zh' ? sectionsMeta[0].labelZh : sectionsMeta[0].labelEn}
                   </h2>
                 </div>
                 <OverviewTab
@@ -353,13 +359,17 @@ export const MusicLabView: React.FC<Props> = ({
                   discovery={discovery}
                   researchMode={researchMode}
                   exampleLoaded={exampleLoaded}
+                  onJumpToEvidence={(tab) => {
+                    if (tab) setActiveEvidenceTab(tab);
+                    scrollToSection('evidence');
+                  }}
                 />
               </section>
 
               <section id="evidence" className="scroll-mt-20 pt-4 space-y-4">
                 <div className="flex items-baseline justify-between pb-2 hairline-b">
                   <h2 className="text-lg font-editorial text-[#F2F1EE]">
-                    {lang === 'zh' ? sectionsMeta[1].labelZh : `${sectionsMeta[1].num} · ${sectionsMeta[1].labelEn}`}
+                    {lang === 'zh' ? sectionsMeta[1].labelZh : sectionsMeta[1].labelEn}
                   </h2>
                 </div>
                 <MusicalEvidenceTab
@@ -387,6 +397,10 @@ export const MusicLabView: React.FC<Props> = ({
                   }}
                   researchMode={researchMode}
                   exampleLoaded={exampleLoaded}
+                  selectedWindow={selectedWindow}
+                  onSelectWindow={setSelectedWindow}
+                  activeTab={activeEvidenceTab}
+                  onChangeTab={setActiveEvidenceTab}
                 />
               </section>
             </>
@@ -395,7 +409,7 @@ export const MusicLabView: React.FC<Props> = ({
           <section id="studio" className="scroll-mt-20 pt-4 space-y-4">
             <div className="flex items-baseline justify-between pb-2 hairline-b">
               <h2 className="text-lg font-editorial text-[#F2F1EE]">
-                {lang === 'zh' ? sectionsMeta[2].labelZh : `${sectionsMeta[2].num} · ${sectionsMeta[2].labelEn}`}
+                {lang === 'zh' ? sectionsMeta[2].labelZh : sectionsMeta[2].labelEn}
               </h2>
             </div>
             <StemsMixingTab
@@ -410,7 +424,7 @@ export const MusicLabView: React.FC<Props> = ({
           <section id="history" className="scroll-mt-20 pt-4 space-y-4">
             <div className="flex items-baseline justify-between pb-2 hairline-b">
               <h2 className="text-lg font-editorial text-[#F2F1EE]">
-                {lang === 'zh' ? sectionsMeta[3].labelZh : `${sectionsMeta[3].num} · ${sectionsMeta[3].labelEn}`}
+                {lang === 'zh' ? sectionsMeta[3].labelZh : sectionsMeta[3].labelEn}
               </h2>
             </div>
             <HistorySourcesTab

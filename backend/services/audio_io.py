@@ -12,6 +12,100 @@ from mutagen import File as MutagenFile
 
 ALLOWED_EXTENSIONS = {".mp3", ".wav", ".flac", ".m4a"}
 
+SUPPORTED_SONG_LANGUAGES = {
+    "en",
+    "zh-Hans",
+    "yue",
+    "ja",
+    "ko",
+    "es",
+    "fr",
+    "de",
+    "it",
+    "pt",
+    "th",
+    "vi",
+    "id",
+    "other",
+    "multilingual",
+    "instrumental",
+    "unknown",
+}
+
+
+def normalize_language_code(raw: Optional[str]) -> str:
+    """Normalizes freeform language tags to canonical codes without guessing from Han characters."""
+    val = (raw or "").strip()
+    if not val:
+        return "unknown"
+    low = val.lower()
+    if val in SUPPORTED_SONG_LANGUAGES:
+        return val
+    mapping = {
+        "english": "en",
+        "eng": "en",
+        "en-us": "en",
+        "en-gb": "en",
+        "mandarin": "zh-Hans",
+        "mandarin chinese": "zh-Hans",
+        "chinese": "zh-Hans",
+        "zh": "zh-Hans",
+        "zh-cn": "zh-Hans",
+        "cmn": "zh-Hans",
+        "cantonese": "yue",
+        "zh-hk": "yue",
+        "zh-yue": "yue",
+        "japanese": "ja",
+        "jpn": "ja",
+        "korean": "ko",
+        "kor": "ko",
+        "spanish": "es",
+        "spa": "es",
+        "french": "fr",
+        "fra": "fr",
+        "fre": "fr",
+        "german": "de",
+        "deu": "de",
+        "ger": "de",
+        "italian": "it",
+        "ita": "it",
+        "portuguese": "pt",
+        "por": "pt",
+        "thai": "th",
+        "tha": "th",
+        "vietnamese": "vi",
+        "vie": "vi",
+        "indonesian": "id",
+        "ind": "id",
+        "multilingual": "multilingual",
+        "mixed": "multilingual",
+        "instrumental": "instrumental",
+        "none": "instrumental",
+        "other": "other",
+        "unknown": "unknown",
+    }
+    return mapping.get(low, "unknown")
+
+
+def detect_script_language_hint(text: str) -> str:
+    """
+    Conservative script-based detector.
+    Crucial rule: Han characters alone NEVER classify a track as Cantonese or Mandarin,
+    since Japanese, Cantonese, and Mandarin all use CJK ideographs.
+    """
+    if not text:
+        return "unknown"
+    has_kana = any("\u3040" <= ch <= "\u30ff" for ch in text)
+    has_hangul = any("\uac00" <= ch <= "\ud7af" for ch in text)
+    has_thai = any("\u0e00" <= ch <= "\u0e7f" for ch in text)
+    if has_kana:
+        return "ja"
+    if has_hangul:
+        return "ko"
+    if has_thai:
+        return "th"
+    return "unknown"
+
 
 def resolve_ffmpeg_exe() -> Optional[str]:
     sys_ffmpeg = shutil.which("ffmpeg")
@@ -78,7 +172,7 @@ def extract_metadata_and_cover(audio_path: Path, cover_out_dir: Path) -> Dict[st
     artist = "Unknown Artist"
     album = ""
     year = ""
-    language = "Unknown"
+    language = "unknown"
     cover_path: Optional[Path] = None
 
     try:
@@ -99,6 +193,8 @@ def extract_metadata_and_cover(audio_path: Path, cover_out_dir: Path) -> Dict[st
             raw_date = _pick(("TDRC", "TYER", "date", "\xa9day")) or ""
             if raw_date:
                 year = raw_date[:4]
+            raw_lang = _pick(("TLAN", "language")) or ""
+            language = normalize_language_code(raw_lang)
 
             # Extract embedded cover art
             raw_cover: Optional[bytes] = None
@@ -126,6 +222,9 @@ def extract_metadata_and_cover(audio_path: Path, cover_out_dir: Path) -> Dict[st
                 cover_path.write_bytes(raw_cover)
     except Exception:
         pass
+
+    if language == "unknown":
+        language = detect_script_language_hint(f"{title} {artist} {album}")
 
     return {
         "title": title.strip() or audio_path.stem,

@@ -36,6 +36,61 @@ def _signed_shift(shift: int) -> int:
     return s - 12 if s > 6 else s
 
 
+def _pool_similarity_matrix(
+    sim_mat: np.ndarray,
+    times_rows: np.ndarray,
+    times_cols: np.ndarray,
+    max_rows: int = 44,
+    max_cols: int = 44,
+) -> Dict[str, Any]:
+    """Pools a real frame similarity matrix into compact canvas-ready grids without distorting values."""
+    r_len, c_len = sim_mat.shape
+    if r_len == 0 or c_len == 0:
+        return {"rows": [], "cols": [], "values": []}
+    nr = min(max_rows, r_len)
+    nc = min(max_cols, c_len)
+    r_edges = np.linspace(0, r_len, nr + 1, dtype=int)
+    c_edges = np.linspace(0, c_len, nc + 1, dtype=int)
+
+    values: List[List[float]] = []
+    row_times: List[float] = []
+    col_times: List[float] = []
+    for c in range(nc):
+        c0, c1 = int(c_edges[c]), int(max(c_edges[c] + 1, c_edges[c + 1]))
+        col_times.append(round(float(np.mean(times_cols[c0:c1])), 2))
+
+    for r in range(nr):
+        r0, r1 = int(r_edges[r]), int(max(r_edges[r] + 1, r_edges[r + 1]))
+        row_times.append(round(float(np.mean(times_rows[r0:r1])), 2))
+        row_vals: List[float] = []
+        for c in range(nc):
+            c0, c1 = int(c_edges[c]), int(max(c_edges[c] + 1, c_edges[c + 1]))
+            block = sim_mat[r0:r1, c0:c1]
+            row_vals.append(round(float(np.mean(block)), 3))
+        values.append(row_vals)
+    return {"timesRow": row_times, "timesCol": col_times, "values": values}
+
+
+def _compute_unmatched_ranges(duration: float, matched_ranges: List[Tuple[float, float]]) -> List[Dict[str, float]]:
+    if duration <= 0.1:
+        return []
+    merged: List[List[float]] = []
+    for s, e in sorted(matched_ranges):
+        if merged and s <= merged[-1][1] + 0.5:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    unmatched: List[Dict[str, float]] = []
+    cur = 0.0
+    for s, e in merged:
+        if s - cur >= 3.0:
+            unmatched.append({"startSec": round(cur, 2), "endSec": round(s, 2)})
+        cur = max(cur, e)
+    if duration - cur >= 3.0:
+        unmatched.append({"startSec": round(cur, 2), "endSec": round(duration, 2)})
+    return unmatched
+
+
 def align_audio_tracks(audio_a_path: Path, audio_b_path: Path) -> Dict[str, Any]:
     """
     Performs transposition-invariant music alignment across all 12 chromatic shifts
@@ -50,9 +105,19 @@ def align_audio_tracks(audio_a_path: Path, audio_b_path: Path) -> Dict[str, Any]
         return {
             "bestShiftSemitones": 0,
             "bestShiftScore": 0.0,
+            "shiftMargin": 0.0,
             "shiftScores": [],
             "matchedSegments": [],
+            "phraseWindows": [],
+            "unmatchedSegmentsA": [],
+            "unmatchedSegmentsB": [],
             "timeMap": [],
+            "localSimilarityCurve": [],
+            "crossSimilarityMatrix": {"timesRow": [], "timesCol": [], "values": []},
+            "selfSimilarityA": {"timesRow": [], "timesCol": [], "values": []},
+            "selfSimilarityB": {"timesRow": [], "timesCol": [], "values": []},
+            "matchedDurationA": 0.0,
+            "matchedDurationB": 0.0,
             "coverageA": 0.0,
             "coverageB": 0.0,
             "meanMatchedChroma": 0.0,
@@ -269,6 +334,51 @@ def align_audio_tracks(audio_a_path: Path, audio_b_path: Path) -> Dict[str, Any]
     else:
         quality = "weak"
 
+    # Real cross-similarity & self-similarity matrices from CQT chroma (no synthetic patterns)
+    best_raw_shift = (12 + int(best_entry["shift"])) % 12
+    ch_b_best = np.roll(ch_b, shift=best_raw_shift, axis=0)
+    cross_mat = np.clip(ch_a.T @ ch_b_best, 0.0, 1.0)
+    ssm_a = np.clip(ch_a.T @ ch_a, 0.0, 1.0)
+    ssm_b = np.clip(ch_b.T @ ch_b, 0.0, 1.0)
+
+    cross_matrix_pooled = _pool_similarity_matrix(cross_mat, t_a, t_b, max_rows=46, max_cols=46)
+    ssm_a_pooled = _pool_similarity_matrix(ssm_a, t_a, t_a, max_rows=36, max_cols=36)
+    ssm_b_pooled = _pool_similarity_matrix(ssm_b, t_b, t_b, max_rows=36, max_cols=36)
+
+    # Unmatched time spans for both recordings
+    unmatched_a = _compute_unmatched_ranges(dur_a, [(s["startA"], s["endA"]) for s in matched_segments])
+    unmatched_b = _compute_unmatched_ranges(dur_b, [(s["startB"], s["endB"]) for s in matched_segments])
+
+    # Local chroma curve sampled every ~4s along Track A's timeline
+    local_curve: List[Dict[str, Any]] = []
+    if len(pairs) > 0:
+        step_frames = max(4, int(round(3.6 / 0.4)))
+        idx_a_to_sims: Dict[int, List[Tuple[int, float]]] = {}
+        for idx_p, (i_a, i_b) in enumerate(pairs):
+            idx_a_to_sims.setdefault(i_a, []).append((i_b, float(path_sims[idx_p])))
+        for i_a in range(0, len(t_a), step_frames):
+            w_sims = [
+                val
+                for k in range(i_a, min(len(t_a), i_a + step_frames))
+                for _, val in idx_a_to_sims.get(k, [])
+            ]
+            j_vals = [
+                j
+                for k in range(i_a, min(len(t_a), i_a + step_frames))
+                for j, _ in idx_a_to_sims.get(k, [])
+            ]
+            t_cur = float(t_a[i_a])
+            t_b_cur = float(t_b[int(np.median(j_vals))]) if j_vals else 0.0
+            in_seg = any(s["startA"] <= t_cur <= s["endA"] for s in matched_segments)
+            local_curve.append(
+                {
+                    "tA": round(t_cur, 2),
+                    "tB": round(t_b_cur, 2),
+                    "chromaSim": round(float(np.mean(w_sims)), 3) if w_sims else 0.0,
+                    "inMatchedSegment": in_seg,
+                }
+            )
+
     return {
         "bestShiftSemitones": int(best_entry["shift"]),
         "bestShiftNote": (
@@ -281,13 +391,21 @@ def align_audio_tracks(audio_a_path: Path, audio_b_path: Path) -> Dict[str, Any]
         "shiftScores": shift_results,
         "matchedSegments": matched_segments,
         "phraseWindows": phrase_windows,
+        "unmatchedSegmentsA": unmatched_a,
+        "unmatchedSegmentsB": unmatched_b,
         "timeMap": time_map,
+        "localSimilarityCurve": local_curve,
+        "crossSimilarityMatrix": cross_matrix_pooled,
+        "selfSimilarityA": ssm_a_pooled,
+        "selfSimilarityB": ssm_b_pooled,
+        "matchedDurationA": round(matched_dur_a, 2),
+        "matchedDurationB": round(matched_dur_b, 2),
         "coverageA": coverage_a,
         "coverageB": coverage_b,
         "meanMatchedChroma": mean_matched_chroma,
         "alignmentQuality": quality,
         "limitations": (
-            "Alignment searches 12 chromatic transpositions over CQT beat/frame chroma using constrained DTW. "
-            "If two unrelated songs share common pop chord loops (e.g., I–V–vi–IV), local chroma alignment can still show partial matches; verify with melody contour and historical evidence."
+            "Alignment searches 12 chromatic transpositions over CQT chroma using constrained DTW. "
+            "Coverage percentages show how much of Track A and Track B align harmonically; they do not prove identical melodies or historical copying."
         ),
     }

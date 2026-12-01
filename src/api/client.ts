@@ -7,6 +7,7 @@ import {
   ExtractedChord,
   ExtractedNote,
   LyricsPayload,
+  LyricsSemanticResult,
   PairComparisonResult,
   RemixResponse,
   TrackAnalysisBundle,
@@ -144,6 +145,13 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+    }),
+
+  compareLyrics: (trackAId: string, trackBId: string) =>
+    jsonFetch<LyricsSemanticResult>('/api/lyrics/compare', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trackAId, trackBId }),
     }),
 
   runDiscovery: (trackAId: string, trackBId?: string, forceRefresh = false) =>
